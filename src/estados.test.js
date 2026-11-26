@@ -224,3 +224,44 @@ test('lit: $ nunca chega cru na query (pg-promise do n8n)', () => {
   assert.equal(lit({ a: '$' }), "U&'{\"a\":\"\\0024\"}'::jsonb");
   assert.equal(lit("it's"), "'it''s'");
 });
+
+// ── setores, lotes e promoções ──
+const SHOW = {
+  id: 3, nome: 'Show Lounge', data_evento: '2026-12-20T22:00:00-03:00', link_compra: 'https://bf.example/show', preco: '0', ticketeira: 'Ingresse',
+  setores: ['Pista', 'VIP'],
+  lotes: [
+    { nome: '1º lote', precos: [50, 100], ate: '2026-11-10T23:59:59-03:00' }, // venceu antes de AGORA
+    { nome: '2º lote', precos: [60, ''], sem_taxa: true }, // VIP fora deste lote
+    { nome: '3º lote', precos: [80, 150] },
+  ],
+  promos: [{ texto: 'Leve 3 e ganhe 10%', desconto: 10, min_qtd: 3 }, { texto: 'Vencida', desconto: 50, ate: '2026-11-01T00:00:00-03:00' }],
+};
+
+test('lote vigente pula o vencido e cobra o setor do lote atual com desconto', () => {
+  const s = conversa(['quero comprar', '3', 'pix'], { eventos: [SHOW] });
+  // só a Pista está no 2º lote: escolhe sozinho e pede a quantidade com o preço do lote
+  assert.equal(s[0].estado, 'escolhendo_qtd');
+  assert.match(textos(s[0]), /Show Lounge \(Pista\) — R\$ 60,00 \(2º lote, sem taxa\)/);
+  assert.match(textos(s[0]), /🔥 Leve 3 e ganhe 10%/);
+  assert.doesNotMatch(textos(s[0]), /Vencida/);
+  assert.match(textos(s[1]), /3x Show Lounge \(Pista\) = R\$ 162,00 \(10% off no Pix\)/);
+  assert.equal(s[2].efeitos.novoPedido.valor_total, 162);
+  assert.equal(s[2].efeitos.novoPedido.setor, 'Pista');
+  assert.equal(s[2].efeitos.novoPedido.lote, '2º lote, sem taxa');
+});
+
+test('evento com vários setores pergunta o setor', () => {
+  const ev = { ...SHOW, lotes: [SHOW.lotes[2]] };
+  const s = conversa(['quero comprar', 'vip', '2'], { eventos: [ev] });
+  assert.equal(s[0].estado, 'escolhendo_setor');
+  assert.match(textos(s[0]), /1 - Pista — R\$ 80,00\n2 - VIP — R\$ 150,00/);
+  assert.equal(s[1].estado, 'escolhendo_qtd');
+  assert.match(textos(s[2]), /2x Show Lounge \(VIP\) = R\$ 300,00/);
+});
+
+test('todos os lotes esgotados passa para humano', () => {
+  const ev = { ...SHOW, lotes: SHOW.lotes.map((l) => ({ ...l, esgotado: true })) };
+  const [r] = conversa(['quero comprar'], { eventos: [ev] });
+  assert.equal(r.estado, 'humano');
+  assert.match(textos(r), /esgotaram/);
+});

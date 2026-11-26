@@ -19,3 +19,10 @@ test('legenda: lê o texto, descarta id fora da lista e recusa vira erro', () =>
   assert.throws(() => lerLegenda(resp('{"evento_id":0,'), eventos), /incompleta/);
   assert.throws(() => lerLegenda(resp('', { stop_reason: 'refusal' }), eventos), /não quis/);
 });
+
+test('sem imagem: só o texto, com os dados do evento escolhido', () => {
+  const p = pedidoLegenda({ modelo: 'm', imagem: null, eventos: [{ id: 3, nome: 'X', data_evento: '2026-12-01T22:00:00-03:00' }], eventoId: 3, dados: { lote: '2º lote', promo: '', atracoes: 'Fulano' } });
+  const c = p.messages[0].content;
+  assert.equal(c.length, 1);
+  assert.match(c[0].text, /Evento já escolhido: 3\nDados do evento[^\n]*\nlote: 2º lote\natracoes: Fulano$/);
+});

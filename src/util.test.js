@@ -100,3 +100,14 @@ test('agenda: grupo com imagem e lembrete de story com link isolado', () => {
   assert.equal(mensagensAgenda({ texto: 'oi', enviar_grupo: true, imagem_url: '/img/a.jpg' }).grupo[0].url, 'http://painel:8080/img/a.jpg');
   assert.equal(jitterSegundos(() => 0.999), 60);
 });
+
+test('precoTexto e varsEvento com lotes, setores, promo e atrações', async () => {
+  const { precoTexto, varsEvento } = await import('./templates.js');
+  const e = { nome: 'X', preco: '70', setores: ['Pista', 'VIP'], lotes: [{ nome: '1º lote', precos: [60, 120], esgotado: true }, { nome: '2º lote', precos: [80, 150] }],
+    promos: [{ texto: 'Aniversariante não paga' }], atracoes: 'Fulano, Beltrano' };
+  assert.equal(precoTexto(e), 'Pista R$ 80,00 · VIP R$ 150,00 (2º lote)');
+  assert.equal(precoTexto({ preco: '70' }), 'R$ 70,00', 'cadastro antigo sem lotes');
+  const v = varsEvento(e);
+  assert.equal(v.lote, '2º lote');
+  assert.equal(v.extras, '\n🎤 Fulano, Beltrano\n🔥 Aniversariante não paga');
+});

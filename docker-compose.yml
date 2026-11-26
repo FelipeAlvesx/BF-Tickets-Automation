@@ -159,7 +159,7 @@ services:
 
   painel:
     <<: *restart
-    build: ./painel
+    build: { context: ., dockerfile: painel/Dockerfile }
     depends_on:
       postgres: { condition: service_healthy }
     ports:
@@ -179,6 +179,10 @@ services:
       LLM_BASE_URL: ${LLM_BASE_URL}
       LLM_API_KEY: ${LLM_API_KEY}
       LLM_MODEL: ${LLM_MODEL}
+      # Seletor de fotos do Google Drive (docs/SETUP.md). Vazio = só upload do computador.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+      GOOGLE_APP_ID: ${GOOGLE_APP_ID:-}
       LINK_N8N: ${LINK_N8N:-http://localhost:5679}
       LINK_NOCODB: ${LINK_NOCODB:-http://localhost:8096}
       WEBHOOK_URL: ${WEBHOOK_URL}

@@ -1,0 +1,7 @@
+# Contexto = raiz do repo: só entra o que o painel usa.
+*
+!package.json
+!src
+!painel
+painel/node_modules
+painel/dist

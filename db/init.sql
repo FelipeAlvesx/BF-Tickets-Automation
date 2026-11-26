@@ -23,6 +23,8 @@ create table eventos (
   ticketeira text,            -- ticketeira de origem (Ticketmaker, Ingresse...): o cliente manda o e-mail da conta dele lá
   ativo boolean not null default true
 );
+-- Setores, lotes, promoções, atrações e pasta do Drive (e pedidos.setor/lote) entram pelo painel/api/server.mjs
+-- ao subir, com "add column if not exists", para valer também no banco que já existe.
 
 create table agenda (
   id serial primary key,

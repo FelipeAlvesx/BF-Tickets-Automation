@@ -19,3 +19,8 @@ test('Basic auth', () => {
   assert.ok(!autorizado(undefined, 'admin', 'x'));
   assert.ok(!autorizado(h('admin', ''), 'admin', ''), 'senha vazia nunca entra');
 });
+
+test('lotes e promos vão como JSON (jsonb), setores como array', () => {
+  const s = sqlAtualizar('eventos', 1, { setores: ['Pista'], lotes: [{ nome: '1º lote', precos: [60] }], promos: [] });
+  assert.deepEqual(s.values, [['Pista'], '[{"nome":"1º lote","precos":[60]}]', '[]', 1]);
+});

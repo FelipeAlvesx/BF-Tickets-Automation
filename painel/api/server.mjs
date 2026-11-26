@@ -7,6 +7,8 @@ import pg from 'pg';
 import Anthropic from '@anthropic-ai/sdk';
 import { tabela, sqlInserir, sqlAtualizar, sqlApagar, autorizado } from './crud.mjs';
 import { pedidoLegenda, lerLegenda } from './legenda.mjs';
+// Mesmas regras de preço/lote/promo do bot (src/ da raiz; na imagem fica em /src).
+import { render, varsEvento, precoTexto, loteAtual, nomeLote, promosAtivas } from '../../src/templates.js';
 
 const E = process.env;
 const INST = E.EVOLUTION_INSTANCE;
@@ -140,23 +142,47 @@ async function salvarImagem(b) {
 async function gerarLegenda(b) {
   if (!ia) throw erro(400, 'Falta LLM_API_KEY no .env (a mesma chave do bot) para gerar texto.');
   const u = String(b.imagem_url ?? '');
-  let imagem;
+  const eventoId = Number(b.evento_id) || null;
+  let imagem = null;
   const id = u.match(IMG)?.[1];
   if (id) {
     const [r] = await q('select dados from app.imagens where id=$1', [id]);
     if (!r) throw erro(404, 'Imagem não encontrada. Envie de novo.');
     imagem = { type: 'base64', media_type: 'image/jpeg', data: r.dados.toString('base64') };
   } else if (/^https:\/\//.test(u)) imagem = { type: 'url', url: u };
-  else throw erro(400, 'Envie uma imagem primeiro.');
-  const eventos = await q('select id, nome, data_evento from app.eventos where ativo and data_evento > now() order by data_evento');
+  else if (!eventoId) throw erro(400, 'Envie uma imagem ou escolha o evento primeiro.');
+  const eventos = await q('select * from app.eventos where ativo and data_evento > now() order by data_evento');
+  const ev = eventos.find((e) => e.id === eventoId);
+  const v = ev && varsEvento(ev);
+  const dados = v && { lote: v.lote, promo: v.promo, atracoes: v.atracoes };
   let resp;
   try {
-    resp = await ia.messages.create(pedidoLegenda({ modelo: E.LLM_MODEL || 'claude-haiku-5-5', imagem, eventos, eventoId: Number(b.evento_id) || null }));
+    resp = await ia.messages.create(pedidoLegenda({ modelo: E.LLM_MODEL || 'claude-haiku-5-5', imagem, eventos, eventoId, dados }));
   } catch (e) {
     if (e instanceof Anthropic.APIError) throw erro(502, `A IA recusou o pedido (${e.status ?? 'sem resposta'}): ${e.error?.error?.message ?? e.message}`);
     throw e;
   }
   return lerLegenda(resp, eventos);
+}
+
+// ── divulgar no grupo (botão do evento) ──
+async function textoFinal(b) {
+  const texto = String(b.texto ?? '').trim();
+  if (!texto) throw erro(400, 'Escreva o texto.');
+  const [e] = b.evento_id ? await q('select * from app.eventos where id=$1', [b.evento_id]) : [];
+  return render(texto, varsEvento(e));
+}
+
+async function divulgar(b) {
+  const grupo = (await q("select valor from app.config where chave='grupo_jid'"))[0]?.valor;
+  if (!grupo) throw erro(400, 'Escolha o grupo em WhatsApp antes de divulgar.');
+  const texto = await textoFinal(b);
+  const u = String(b.imagem_url ?? '');
+  // A Evolution busca a arte do painel pela rede interna, como no 01-agenda.
+  const media = IMG.test(u) ? `http://painel:8080${u}` : /^https:\/\//.test(u) ? u : null;
+  if (media) await evo('POST', `/message/sendMedia/${INST}`, { number: grupo, mediatype: 'image', mimetype: 'image/jpeg', media, caption: texto });
+  else await evo('POST', `/message/sendText/${INST}`, { number: grupo, text: texto });
+  return { ok: true };
 }
 
 async function saude(url) {
@@ -242,6 +268,15 @@ const rotas = [
 
   ['POST', '/api/imagens', async (_, b) => salvarImagem(b)],
   ['POST', '/api/legenda', async (_, b) => gerarLegenda(b)],
+  ['POST', '/api/previa', async (_, b) => ({ texto: await textoFinal(b) })],
+  ['POST', '/api/divulgar', async (_, b) => divulgar(b)],
+  // Seletor do Google Drive no navegador (docs/SETUP.md). Nada secreto: o client id e a chave de API são públicos por natureza.
+  ['GET', '/api/google', async () => (E.GOOGLE_CLIENT_ID && E.GOOGLE_API_KEY && E.GOOGLE_APP_ID
+    ? { client_id: E.GOOGLE_CLIENT_ID, api_key: E.GOOGLE_API_KEY, app_id: E.GOOGLE_APP_ID } : null)],
+  // Eventos com o lote vigente e o preço já calculados (mesma regra do bot).
+  ['GET', '/api/t/eventos', async () => (await q(tabela('eventos').listar)).map((e) => ({
+    ...e, preco_texto: precoTexto(e), lote_atual: nomeLote(loteAtual(e)), promos_ativas: promosAtivas(e).length,
+  }))],
 
   ['GET', /^\/api\/t\/(\w+)$/, async ([t]) => q(tabela(t).listar)],
   ['POST', /^\/api\/t\/(\w+)$/, async ([t], b) => { const s = sqlInserir(t, b); return (await q(s.text, s.values))[0]; }],
@@ -326,4 +361,10 @@ export const servidor = http.createServer(async (req, res) => {
 if (!E.PAINEL_SENHA) { console.error('PAINEL_SENHA vazia: o painel não sobe sem senha.'); process.exit(1); }
 // Tabela criada aqui (não no init.sql) para valer também em banco que já existe.
 await q('create table if not exists app.imagens (id uuid primary key default gen_random_uuid(), dados bytea not null, criado_em timestamptz not null default now())');
+// Setores, lotes, promoções, atrações e pasta do Drive (src/templates.js explica o formato).
+await q(`alter table app.eventos add column if not exists setores text[] not null default '{}',
+  add column if not exists lotes jsonb not null default '[]', add column if not exists promos jsonb not null default '[]',
+  add column if not exists atracoes text, add column if not exists drive_pasta text;
+alter table app.pedidos add column if not exists setor text, add column if not exists lote text;
+update app.mensagens set texto = replace(texto, E'💰 {preco}\\n', E'💰 {preco}{extras}\\n') where chave = 'info_evento' and texto not like '%{extras}%'`);
 servidor.listen(8080, () => console.log('painel em :8080'));

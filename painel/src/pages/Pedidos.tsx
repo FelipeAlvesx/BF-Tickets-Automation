@@ -46,7 +46,7 @@ export default function Pedidos() {
                 <tr key={p.id} onClick={() => setAberto(p)} className="cursor-pointer hover:bg-surface-2">
                   <td className="px-5 py-3 font-display text-lg tabular text-brand-ink">{p.id}</td>
                   <td className="px-5 py-3"><span className="flex items-center gap-2">{p.canal === 'instagram' ? <Instagram className="size-4 text-faint" /> : <MessageCircle className="size-4 text-faint" />}{p.nome || p.nome_contato || contato(p.canal, p.contato_id)}</span></td>
-                  <td className="px-5 py-3">{p.quantidade}x {p.evento}</td>
+                  <td className="px-5 py-3">{p.quantidade}x {p.evento}{p.setor && ` (${p.setor})`}</td>
                   <td className="px-5 py-3 tabular">{brl(Number(p.valor_total))}</td>
                   <td className="px-5 py-3"><Chip tom={STATUS_PEDIDO[p.status]?.[1]}>{STATUS_PEDIDO[p.status]?.[0] ?? p.status}</Chip></td>
                   <td className="px-5 py-3 text-muted">{ha(p.atualizado_em)}</td>
@@ -96,7 +96,7 @@ function DetalhePedido({ pedido: p, onClose, onFeito }: { pedido: Pedido | null;
       ))}>
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4 text-sm">
         {[
-          ['Evento', p.evento], ['Quantidade', `${p.quantidade} ingresso(s)`], ['Total', brl(Number(p.valor_total))], ['Forma', p.forma.toUpperCase()],
+          ['Evento', p.evento], ...(p.setor || p.lote ? [['Setor e lote', [p.setor, p.lote].filter(Boolean).join(' · ')]] : []), ['Quantidade', `${p.quantidade} ingresso(s)`], ['Total', brl(Number(p.valor_total))], ['Forma', p.forma.toUpperCase()],
           ['Nome completo', p.nome], ['CPF', p.cpf], ['E-mail', p.email], ['Telefone', p.telefone], ['Contato', `${p.canal} · ${p.contato_id}`],
           ['Criado', quando(p.criado_em)], ['Motivo da recusa', p.motivo_recusa],
         ].filter(([, v]) => v).map(([r, v]) => <div key={r}><dt className="text-faint">{r}</dt><dd className="break-words font-medium">{v}</dd></div>)}

@@ -30,7 +30,10 @@ export const TEXTOS_PADRAO = {
   venda_setor: 'Qual o setor/tipo (pista, camarote, meia...)?',
   venda_valor: 'Quanto você quer por cada um?',
   venda_registrada: 'Anotado! Alguém da equipe vai te responder por aqui em breve.',
-  info_evento: '{nome}\n📅 {data}\n📍 {local}\n💰 {preco}\n🔗 {link}',
+  info_evento: '{nome}\n📅 {data}\n📍 {local}\n💰 {preco}{extras}\n🔗 {link}',
+  escolher_setor: '{evento}{lote} — qual setor?\n\n{lista_setores}\n\nResponde com o número.',
+  promo_evento: '🔥 {promo}',
+  esgotado: 'Os ingressos do {evento} esgotaram por aqui 😕',
   lista_eventos: 'Eventos com ingresso à venda:\n\n{lista_eventos}',
   nao_entendi: 'Não entendi muito bem 😅',
   chamando_humano: 'Vou chamar alguém da equipe pra continuar com você. Só um instante!',
@@ -74,9 +77,65 @@ export function ticketeira(e) {
   return String(e?.ticketeira ?? '').trim() || 'ticketeira oficial do evento';
 }
 
-export function varsEvento(e) {
+// ── lotes, setores e promoções (eventos.lotes / setores / promos) ──
+// lotes: [{nome, precos: [um por setor], ate: ISO|null, esgotado, sem_taxa}]; o vigente é o primeiro que não
+// esgotou nem venceu. Evento sem lotes cadastrados = um lote com eventos.preco (cadastro antigo).
+// Preço vazio num setor = setor fora deste lote. promos: [{texto, desconto (%), min_qtd, ate}].
+const vale = (ate, agora) => !ate || new Date(ate) > new Date(agora ?? Date.now());
+
+export function lotesDe(e) {
+  return e?.lotes?.length ? e.lotes : [{ nome: '', precos: [e?.preco ?? 0] }];
+}
+
+export function loteAtual(e, agora) {
+  return lotesDe(e).find((l) => !l.esgotado && vale(l.ate, agora)) ?? null;
+}
+
+// Setores à venda no lote vigente: [{i, nome, preco}]. Evento sem setor: um item com nome ''.
+export function setoresAVenda(e, agora) {
+  const l = loteAtual(e, agora);
+  if (!l) return [];
+  const nomes = e?.setores?.length ? e.setores : [''];
+  return nomes.map((nome, i) => ({ i, nome, preco: l.precos?.[i] })).filter((s) => s.preco !== null && s.preco !== undefined && s.preco !== '')
+    .map((s) => ({ ...s, preco: Number(s.preco) }));
+}
+
+export function promosAtivas(e, agora) {
+  return (e?.promos ?? []).filter((p) => String(p.texto ?? '').trim() && vale(p.ate, agora));
+}
+
+// Maior desconto (%) de promo ativa que vale para essa quantidade.
+export function descontoPara(e, qtd, agora) {
+  return Math.max(0, ...promosAtivas(e, agora).filter((p) => Number(qtd) >= (Number(p.min_qtd) || 1)).map((p) => Number(p.desconto) || 0));
+}
+
+export function totalPedido(preco, qtd, pct = 0) {
+  return Math.round(Number(preco) * qtd * (100 - pct)) / 100;
+}
+
+// "2º lote, sem taxa"
+export function nomeLote(l) {
+  return [l?.nome, l?.sem_taxa && 'sem taxa'].filter(Boolean).join(', ');
+}
+
+// Preço para texto: "R$ 60,00 (1º lote)" ou "Pista R$ 60,00 · VIP R$ 120,00 (2º lote, sem taxa)".
+export function precoTexto(e, agora) {
+  const s = setoresAVenda(e, agora);
+  if (!s.length) return 'esgotado';
+  const lote = nomeLote(loteAtual(e, agora));
+  const valores = s.map((x) => `${x.nome ? `${x.nome} ` : ''}${formatarPreco(x.preco)}`).join(' · ');
+  return lote ? `${valores} (${lote})` : valores;
+}
+
+export function varsEvento(e, agora) {
   if (!e) return {};
-  return { nome: e.nome, evento: e.nome, data: formatarData(e.data_evento), local: e.local ?? '', link: e.link_compra ?? '', preco: formatarPreco(e.preco), ticketeira: ticketeira(e) };
+  const promo = promosAtivas(e, agora).map((p) => p.texto.trim()).join(' · ');
+  const atracoes = String(e.atracoes ?? '').trim();
+  const extras = [atracoes && `🎤 ${atracoes}`, promo && `🔥 ${promo}`].filter(Boolean).map((x) => `\n${x}`).join('');
+  return {
+    nome: e.nome, evento: e.nome, data: formatarData(e.data_evento), local: e.local ?? '', link: e.link_compra ?? '',
+    preco: precoTexto(e, agora), lote: nomeLote(loteAtual(e, agora)), promo, atracoes, extras, ticketeira: ticketeira(e),
+  };
 }
 
 export function listaEventos(eventos) {

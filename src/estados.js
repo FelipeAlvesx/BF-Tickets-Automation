@@ -3,7 +3,7 @@
 // processar(ctx, respostaLLM) -> {mensagens, acoes, estado, contexto, pausado_ate, efeitos}.
 // respostaLLM = objeto cru da API (ou {} se a chamada falhou).
 
-import { textoBot, varsEvento, listaEventos, formatarPreco, ticketeira } from './templates.js';
+import { textoBot, varsEvento, listaEventos, formatarPreco, ticketeira, setoresAVenda, loteAtual, nomeLote, promosAtivas, descontoPara, totalPedido } from './templates.js';
 import { atalhos, intencaoGlobal, opcaoMenu, extrairQuantidade, acharEvento, normalizar, pedidoLLM, lerRespostaLLM } from './extrator.js';
 import { validarEmail, formatarCpf, mascararCpf, extrairDados } from './cpf.js';
 
@@ -58,7 +58,9 @@ function executar(ctx, respostaLLM) {
   const primeiroNome = (ctx.nome ?? '').trim().split(/\s+/)[0];
   const vPedido = () => {
     const e = evento(c.evento_id);
-    return { pedido_id: c.pedido_id, evento: e?.nome ?? c.evento_nome ?? '', quantidade: c.quantidade, total: formatarPreco(c.total), ticketeira: ticketeira(e) };
+    const nome = (e?.nome ?? c.evento_nome ?? '') + (c.setor ? ` (${c.setor})` : '');
+    const total = formatarPreco(c.total) + (c.desconto ? ` (${c.desconto}% off no Pix)` : '');
+    return { pedido_id: c.pedido_id, evento: nome, quantidade: c.quantidade, total, ticketeira: ticketeira(e) };
   };
   const querTelefone = ctx.canal === 'instagram'; // no WhatsApp o telefone é o próprio número
 
@@ -89,14 +91,15 @@ function executar(ctx, respostaLLM) {
   };
   const duvida = (id) => {
     const e = evento(id) ?? evento(c.evento_id) ?? unico();
-    if (e) return msg('info_evento', varsEvento(e));
+    if (e) return msg('info_evento', varsEvento(e, agora));
     if (eventos.length) return listar();
     humanoSemEventos();
   };
   const reperguntar = () => {
     const e = evento(c.evento_id);
     if (estado === 'escolhendo_evento') msg('escolher_evento', { lista_eventos: listaEventos(eventos) });
-    else if (estado === 'escolhendo_qtd') msg('pedir_qtd', { evento: e?.nome, preco: formatarPreco(e?.preco) });
+    else if (estado === 'escolhendo_setor') pedirSetor(e);
+    else if (estado === 'escolhendo_qtd') pedirQtd(e);
     else if (estado === 'escolhendo_pagamento') msg('escolher_pagamento', vPedido());
     else if (estado === 'aguardando_comprovante') msg('lembrar_comprovante');
     else if (estado === 'inicio') boasVindas();
@@ -132,16 +135,47 @@ function executar(ctx, respostaLLM) {
       estado = 'escolhendo_evento';
       return msg('escolher_evento', { lista_eventos: listaEventos(eventos) });
     }
+    if (c.evento_id !== e.id) { delete c.setor_i; delete c.setor; }
     c.evento_id = e.id;
     c.evento_nome = e.nome;
-    const q = qtd ?? c.quantidade_pedida;
+    const s = setoresAVenda(e, agora);
+    if (!s.length) {
+      msg('esgotado', { evento: e.nome });
+      return humano();
+    }
+    if (!s.some((x) => x.i === c.setor_i)) {
+      if (s.length > 1) return pedirSetor(e);
+      escolherSetor(s[0]);
+    }
+    const q = c.quantidade_pedida;
     if (q >= 1 && q <= MAX_QTD) return irParaPagamento(e, q);
+    pedirQtd(e);
+  };
+  const loteTxt = (e) => { const l = nomeLote(loteAtual(e, agora)); return l ? ` (${l})` : ''; };
+  const pedirSetor = (e) => {
+    estado = 'escolhendo_setor';
+    const lista = setoresAVenda(e, agora).map((x, n) => `${n + 1} - ${x.nome} — ${formatarPreco(x.preco)}`).join('\n');
+    msg('escolher_setor', { evento: e.nome, lote: loteTxt(e), lista_setores: lista });
+  };
+  const escolherSetor = (x) => {
+    c.setor_i = x.i;
+    c.setor = x.nome || undefined;
+  };
+  const precoEscolhido = (e) => setoresAVenda(e, agora).find((x) => x.i === c.setor_i)?.preco;
+  const pedirQtd = (e) => {
     estado = 'escolhendo_qtd';
-    msg('pedir_qtd', { evento: e.nome, preco: formatarPreco(e.preco) });
+    msg('pedir_qtd', { evento: e.nome + (c.setor ? ` (${c.setor})` : ''), preco: formatarPreco(precoEscolhido(e)) + loteTxt(e) });
+    const promo = promosAtivas(e, agora).map((p) => p.texto.trim()).join('\n🔥 ');
+    if (promo) msg('promo_evento', { promo });
   };
   const irParaPagamento = (e, q) => {
+    const preco = precoEscolhido(e);
+    if (preco === undefined) { delete c.setor_i; return iniciarCompra(e.id, q); } // lote virou e o setor saiu
+    const pct = descontoPara(e, q, agora);
     c.quantidade = q;
-    c.total = Math.round(Number(e.preco) * q * 100) / 100;
+    c.total = totalPedido(preco, q, pct);
+    c.desconto = pct || undefined;
+    c.lote = nomeLote(loteAtual(e, agora)) || undefined;
     delete c.quantidade_pedida;
     estado = 'escolhendo_pagamento';
     msg('escolher_pagamento', vPedido());
@@ -213,6 +247,18 @@ function executar(ctx, respostaLLM) {
       if (e) { c.falhas = 0; iniciarCompra(e.id); } else falha();
       break;
     }
+    case 'escolhendo_setor': {
+      const e = evento(c.evento_id);
+      if (!e) { iniciarCompra(); break; }
+      const s = setoresAVenda(e, agora);
+      const op = opcaoMenu(t);
+      const n = normalizar(t);
+      const x = op ? s[op - 1] : s.find((z) => n.includes(normalizar(z.nome)));
+      if (x) { c.falhas = 0; escolherSetor(x); iniciarCompra(e.id); break; }
+      const r = extrair();
+      if (!tratarIntencao(r)) falha();
+      break;
+    }
     case 'escolhendo_qtd': {
       let q = extrairQuantidade(t);
       if (q === null) {
@@ -230,7 +276,7 @@ function executar(ctx, respostaLLM) {
       const op = opcaoMenu(t);
       const e = evento(c.evento_id);
       if (op === 2 || /\bpix\b/.test(n)) {
-        efeitos.novoPedido = { evento_id: e.id, quantidade: c.quantidade, valor_total: c.total, forma: 'pix', status: 'aguardando_comprovante' };
+        efeitos.novoPedido = { evento_id: e.id, quantidade: c.quantidade, valor_total: c.total, forma: 'pix', status: 'aguardando_comprovante', ...(c.setor && { setor: c.setor }), ...(c.lote && { lote: c.lote }) };
         estado = 'aguardando_comprovante';
         c.falhas = 0;
         msg('resumo_pix', vPedido());

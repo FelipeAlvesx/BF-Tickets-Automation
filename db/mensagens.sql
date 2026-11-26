@@ -59,8 +59,15 @@ Se precisar, é só chamar.'),
   ('info_evento', '{nome}
 📅 {data}
 📍 {local}
-💰 {preco}
+💰 {preco}{extras}
 🔗 {link}'),
+  ('escolher_setor', '{evento}{lote} — qual setor?
+
+{lista_setores}
+
+Responde com o número.'),
+  ('promo_evento', '🔥 {promo}'),
+  ('esgotado', 'Os ingressos do {evento} esgotaram por aqui 😕'),
   ('lista_eventos', 'Eventos com ingresso à venda:
 
 {lista_eventos}'),

@@ -83,6 +83,41 @@ make simular
 | NocoDB (planilha) | http://localhost:8096 | `NOCODB_ADMIN_EMAIL` / `NOCODB_ADMIN_PASSWORD` |
 | Evolution (API) | http://localhost:8095 | header `apikey` = `EVOLUTION_API_KEY` |
 
+## Eventos: setores, lotes, promoções e divulgação
+
+No painel, em **Eventos**:
+
+- **Setores** (opcional): Pista, VIP, Lounge… Com setor, o bot pergunta o setor antes da quantidade e o pedido guarda o setor.
+- **Lotes**: um preço por setor em cada lote, com "vale até" opcional, "sem taxa" e "esgotado". O bot cobra sempre o primeiro lote que não esgotou nem venceu. Quando a produtora avisar que esgotou, segure **Esgotou o lote** no card: o próximo lote passa a valer e já abre a divulgação.
+- **Promoções**: texto (o bot mostra para quem vai comprar) e, se quiser, desconto em % a partir de X ingressos. Com desconto, o total do Pix já sai com o desconto (no link vale o preço da ticketeira).
+- **Divulgar no grupo**: escolha a foto (arte do evento, computador ou Drive), a IA escreve o texto com lote, promoção e atrações, você revisa e manda agora ou salva como linha da agenda. Na agenda, `{preco}`, `{lote}`, `{promo}` e `{atracoes}` sempre saem com o que está cadastrado no dia.
+
+## Google Drive (fotos da produtora) — opcional, 15 min uma vez
+
+Com isso, o botão **Do Drive** aparece nas fotos do painel. O dono entra com a conta Google da BF (a mesma com quem a produtora compartilha a pasta), escolhe a foto e o painel copia só aquela foto. Nenhuma senha ou token fica no servidor.
+
+1. Em [console.cloud.google.com](https://console.cloud.google.com), logado na conta Google da BF, crie um projeto (ex.: `bf-painel`).
+2. **APIs e serviços → Biblioteca**: ative **Google Picker API** e **Google Drive API**.
+3. **Tela de consentimento OAuth** (Google Auth Platform): tipo **Externo**, nome `BF Painel`, seu e-mail de suporte. Em **Público-alvo**, deixe em **Teste** e adicione como usuário de teste a conta Google da BF (e de cada dono que for usar). O escopo usado é `drive.file`, que não precisa de verificação do Google.
+4. **Credenciais → Criar credenciais → ID do cliente OAuth**, tipo **Aplicativo da Web**. Em **Origens JavaScript autorizadas**, adicione o endereço do painel: `https://painel.seudominio.com.br` e, para testar no computador, `http://localhost:5195` e `http://localhost:5196`. Copie o **ID do cliente**.
+5. **Credenciais → Criar credenciais → Chave de API**. Restrinja a chave à **Google Picker API**. Se restringir por site, inclua o domínio do painel e `https://docs.google.com/*`.
+6. **Página inicial do projeto (Painel)**: copie o **Número do projeto** (só dígitos; não é o "ID do projeto").
+7. No `.env`:
+
+```bash
+GOOGLE_CLIENT_ID=123456789-xxxx.apps.googleusercontent.com
+GOOGLE_API_KEY=AIza...
+GOOGLE_APP_ID=123456789
+```
+
+8. Recrie o painel:
+
+```bash
+docker compose up -d --build painel
+```
+
+No dia a dia: cole no evento o link da pasta que a produtora compartilhou (**Pasta do Google Drive**); o seletor abre direto nela. O login do Google vale por cerca de 1 hora e é pedido de novo depois.
+
 ## Comandos do admin (pelo WhatsApp, para o número do bot)
 
 `/pedidos` · `/aprovar 12` · `/recusar 12 valor diferente` · `/pausar 71999998888` · `/retomar 71999998888` · `/eventos` · `/ajuda`

@@ -2,7 +2,7 @@
 // parse -> SQL -> texto de resposta. O painel usa o mesmo caminho.
 
 import { soDigitos, mascararCpf } from './cpf.js';
-import { textoBot, formatarPreco, formatarData, ticketeira } from './templates.js';
+import { textoBot, formatarPreco, formatarData, ticketeira, precoTexto } from './templates.js';
 import { lit } from './sql.js';
 import { variantesNumero } from './canais.js';
 
@@ -66,11 +66,11 @@ export function sqlComando(c, { pausaHoras = 12 } = {}) {
   where id=${Number(c.id)} and status in ${pode} returning *),
 cv as (update app.conversas cv set estado='inicio', contexto='{}'::jsonb, atualizado_em=now()
   from p where cv.canal=p.canal and cv.contato_id=p.contato_id and cv.contexto->>'pedido_id'=p.id::text)
-select p.id, p.canal, p.contato_id, p.quantidade, p.valor_total, p.status, p.motivo_recusa, e.nome as evento, e.ticketeira, ${TEXTOS}
+select p.id, p.canal, p.contato_id, p.quantidade, p.valor_total, p.status, p.motivo_recusa, e.nome || coalesce(' (' || p.setor || ')', '') as evento, e.ticketeira, ${TEXTOS}
 from p left join app.eventos e on e.id=p.evento_id`;
     }
     case 'pedidos':
-      return `select p.id, p.canal, p.contato_id, p.quantidade, p.valor_total, p.status, p.nome, p.cpf, e.nome as evento
+      return `select p.id, p.canal, p.contato_id, p.quantidade, p.valor_total, p.status, p.nome, p.cpf, e.nome || coalesce(' (' || p.setor || ')', '') as evento
 from app.pedidos p left join app.eventos e on e.id=p.evento_id where p.status in ${ABERTOS} order by p.id limit 30`;
     case 'pausar':
       return `with u as (update app.conversas set estado='humano', pausado_ate=now()+make_interval(hours=>${Number(pausaHoras)}), atualizado_em=now()
@@ -82,7 +82,7 @@ select canal from u union all select canal from i`;
       return `update app.conversas set estado='inicio', contexto='{}'::jsonb, pausado_ate=null, atualizado_em=now()
 where contato_id = any(array[${variantesNumero(c.contato).map(lit).join(',')}]) returning canal`;
     case 'eventos':
-      return 'select id, nome, data_evento, local, preco from app.eventos where ativo order by data_evento';
+      return 'select id, nome, data_evento, local, preco, setores, lotes from app.eventos where ativo order by data_evento';
     default:
       return 'select 1 where false';
   }
@@ -123,7 +123,7 @@ export function formatarResposta(c, rows = []) {
       return { admin: rows.length ? `Bot de volta para ${c.contato} ✅` : `Não achei conversa com ${c.contato}.`, cliente: null };
     case 'eventos':
       if (!rows.length) return { admin: 'Nenhum evento ativo.', cliente: null };
-      return { admin: rows.map((e) => `#${e.id} ${e.nome}\n${formatarData(e.data_evento)} · ${e.local ?? ''} · ${formatarPreco(e.preco)}`).join('\n\n'), cliente: null };
+      return { admin: rows.map((e) => `#${e.id} ${e.nome}\n${formatarData(e.data_evento)} · ${e.local ?? ''} · ${precoTexto(e)}`).join('\n\n'), cliente: null };
     default:
       return { admin: AJUDA, cliente: null };
   }
