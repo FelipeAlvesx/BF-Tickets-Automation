@@ -57,6 +57,22 @@ export function chamadasEvolution(numero, mensagens) {
   });
 }
 
+// Explica em português um envio que a Evolution recusou (vira o alerta ao admin).
+// chamada = {endpoint, body} de chamadasEvolution; resp = saída do node HTTP com onError=continue.
+export function descreverFalha(chamada, resp) {
+  const b = chamada?.body ?? {};
+  const para = String(b.number ?? '').endsWith('@g.us') ? 'o grupo' : b.number || '?';
+  const oque = chamada?.endpoint === 'sendMedia' ? (b.mediatype === 'image' ? 'imagem' : 'arquivo') : 'texto';
+  const m = String(resp?.error?.message ?? resp?.error ?? resp?.message ?? 'sem id na resposta');
+  let porque = m.slice(0, 160);
+  // A Evolution responde 400 "[object Object]" quando o WhatsApp não confirma o número/grupo na hora
+  // do envio (instabilidade ou número errado) ou quando o próprio envio falha.
+  if (m.includes('[object Object]')) porque = 'o WhatsApp não aceitou o envio (número/grupo não confirmado ou instabilidade na conexão)';
+  else if (/timeout|ECONNREFUSED|ECONNRESET|socket hang up/i.test(m)) porque = 'a Evolution não respondeu a tempo';
+  else if (oque === 'imagem' && /^5\d\d/.test(m)) porque = `não consegui abrir a imagem ${String(b.media ?? '').slice(0, 80)} (o link precisa ser direto para JPG/PNG)`;
+  return `${oque} para ${para}: ${porque}`;
+}
+
 export function atrasoDigitando(texto) {
   return Math.min(4000, Math.max(1000, 1000 + String(texto ?? '').length * 25));
 }

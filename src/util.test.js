@@ -111,3 +111,14 @@ test('precoTexto e varsEvento com lotes, setores, promo e atrações', async () 
   assert.equal(v.lote, '2º lote');
   assert.equal(v.extras, '\n🎤 Fulano, Beltrano\n🔥 Aniversariante não paga');
 });
+
+test('agenda: texto que fica vazio não vira mensagem vazia (Evolution recusa com 400)', () => {
+  // só variáveis e nenhum evento: a legenda some
+  const r = mensagensAgenda({ texto: '{nome} {link}', enviar_grupo: true, lembrete_story: true }, {});
+  assert.deepEqual(r.grupo, null);
+  assert.deepEqual(r.story.map((m) => m.tipo), ['texto'], 'só o aviso de story');
+  // link que não é http (ex.: colado errado) não vira imagem
+  assert.equal(mensagensAgenda({ texto: 'oi', enviar_grupo: true, imagem_url: 'drive.google.com/x' }).grupo[0].tipo, 'texto');
+  // com imagem, legenda vazia ainda manda a arte
+  assert.equal(mensagensAgenda({ texto: '  ', enviar_grupo: true, imagem_url: 'https://x/a.jpg' }).grupo[0].tipo, 'imagem');
+});

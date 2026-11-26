@@ -13,10 +13,14 @@ export function Drawer({ open, onClose, title, subtitle, children, footer, width
 }) {
   const box = useRef<HTMLDivElement>(null)
   const volta = useRef<HTMLElement | null>(null)
+  // onClose chega como função nova a cada render (quem chama escreve `() => setForm(null)`). Se ele fosse
+  // dependência do efeito, cada letra digitada refazia o efeito e o foco pulava para fora do campo.
+  const fechar = useRef(onClose)
+  fechar.current = onClose
   useEffect(() => {
     if (!open) return
     volta.current = document.activeElement as HTMLElement
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') fechar.current() }
     addEventListener('keydown', esc)
     const t = setTimeout(() => box.current?.querySelector<HTMLElement>('[data-autofocus], button, input, textarea, select')?.focus(), 60)
     return () => {
@@ -24,7 +28,7 @@ export function Drawer({ open, onClose, title, subtitle, children, footer, width
       clearTimeout(t)
       volta.current?.focus?.()
     }
-  }, [open, onClose])
+  }, [open])
 
   return (
     <AnimatePresence>

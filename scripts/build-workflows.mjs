@@ -108,19 +108,21 @@ for (const { json } of $input.all()) {
 return out;`),
   // Uma mensagem que falha (ex.: URL da imagem fora do ar) não pode derrubar as seguintes:
   // continua o envio, grava o que saiu e só no fim levanta o erro (que vira alerta ao admin).
-  http('Evolution', '={{ $env.EVOLUTION_URL }}/message/{{ $json.endpoint }}/{{ $env.EVOLUTION_INSTANCE }}', '={{ JSON.stringify($json.body) }}', 'evo', { onError: 'continueRegularOutput' }, { batching: { batch: { batchSize: 1, batchInterval: 300 } }, timeout: 30000 }),
-  code('Ids enviados', ['sql'], `
+  // Falha passageira (o WhatsApp não confirma o número na hora, Evolution lenta) tenta mais 2 vezes, 5 s depois.
+  http('Evolution', '={{ $env.EVOLUTION_URL }}/message/{{ $json.endpoint }}/{{ $env.EVOLUTION_INSTANCE }}', '={{ JSON.stringify($json.body) }}', 'evo', { onError: 'continueRegularOutput', retryOnFail: true, maxTries: 3, waitBetweenTries: 5000 }, { batching: { batch: { batchSize: 1, batchInterval: 300 } }, timeout: 30000 }),
+  code('Ids enviados', ['sql', 'canais'], `
+const chamadas = $('Montar chamadas').all().map((i) => i.json);
 const itens = $input.all().map((i) => i.json);
 const ids = itens.map((j) => j?.key?.id).filter(Boolean);
-const falhas = itens.filter((j) => !j?.key?.id);
-const motivo = String(falhas[0]?.error?.message ?? falhas[0]?.error ?? falhas[0]?.message ?? 'sem id na resposta');
-return [{ json: { falhas: falhas.length, motivo, sql: ids.length ? \`insert into app.mensagens_enviadas (id) values \${ids.map((i) => \`(\${lit(i)})\`).join(', ')} on conflict do nothing\` : 'select 1' } }];`),
+const falhas = itens.map((j, i) => (j?.key?.id ? null : descreverFalha(chamadas[i], j))).filter(Boolean);
+return [{ json: { falhas: falhas.length, motivo: falhas.join(' | '), sql: ids.length ? \`insert into app.mensagens_enviadas (id) values \${ids.map((i) => \`(\${lit(i)})\`).join(', ')} on conflict do nothing\` : 'select 1' } }];`),
   pg('Gravar ids', '={{ $json.sql }}', { alwaysOutputData: true }),
   code('Conferir falhas', [], `
 const f = $('Ids enviados').first().json;
-if (f.falhas) throw new Error(\`\${f.falhas} envio(s) falharam: \${f.motivo.slice(0, 150)}\`);
+if (f.falhas) throw new Error(\`\${f.falhas} envio(s) não saíram (já tentei 3 vezes): \${f.motivo.slice(0, 400)}\`);
 return [];`),
-], [['Entrada', 'Montar chamadas'], ['Montar chamadas', 'Evolution'], ['Evolution', 'Ids enviados'], ['Ids enviados', 'Gravar ids'], ['Gravar ids', 'Conferir falhas']]);
+// Sem alerta próprio: a falha sobe para quem chamou (agenda, atendimento...), que alerta uma vez só.
+], [['Entrada', 'Montar chamadas'], ['Montar chamadas', 'Evolution'], ['Evolution', 'Ids enviados'], ['Ids enviados', 'Gravar ids'], ['Gravar ids', 'Conferir falhas']], { erro: false });
 
 const core = workflow(W.core, '04 · Core (atendimento)', [
   gatilho(),

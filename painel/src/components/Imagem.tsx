@@ -28,6 +28,9 @@ export function Imagem({ url, onChange, pasta, rotulo = 'Imagem', dica, acoes, o
   const { erro } = useApp()
   const [ocupado, setOcupado] = useState(false)
   const [drive, setDrive] = useState(false)
+  // O link só vale ao colar, Enter ou sair do campo: letra a letra, "h" já virava uma imagem quebrada.
+  const [link, setLink] = useState('')
+  const usarLink = (v: string) => { setLink(''); if (v.trim()) onChange(v.trim(), false) }
   useEffect(() => { googleConfig().then(c => setDrive(!!c)) }, [])
   const subir = async (arq?: File | null) => {
     if (!arq) return
@@ -48,7 +51,8 @@ export function Imagem({ url, onChange, pasta, rotulo = 'Imagem', dica, acoes, o
       <p className="mb-1.5 text-sm font-medium">{rotulo}</p>
       {url ? (
         <div className="flex items-start gap-3">
-          <img src={url} alt="" className="size-28 shrink-0 rounded-xl bg-surface-2 object-cover" />
+          <img src={url} alt="" className="size-28 shrink-0 rounded-xl bg-surface-2 object-cover"
+            onError={() => { erro(new Error('Use o envio do computador ou um link direto de imagem (JPG/PNG). Link de página, Instagram ou Drive não serve.'), 'Esse link não abre como imagem'); onChange('', false) }} />
           <div className="flex flex-col items-start gap-2">
             {acoes}
             <label className={cn('btn-quiet btn-sm cursor-pointer', trava && 'pointer-events-none opacity-50')}><ImagePlus className="size-4" />Trocar{escolher}</label>
@@ -75,7 +79,9 @@ export function Imagem({ url, onChange, pasta, rotulo = 'Imagem', dica, acoes, o
               </button>
             )}
           </div>
-          <input type="url" className="field mt-2" placeholder="ou cole o link da imagem" value={url} onChange={e => onChange(e.target.value, false)} />
+          <input type="url" className="field mt-2" placeholder="ou cole o link da imagem" value={link} onChange={e => setLink(e.target.value)}
+            onPaste={e => { e.preventDefault(); usarLink(e.clipboardData.getData('text')) }} onBlur={() => usarLink(link)}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); usarLink(link) } }} />
         </>
       )}
       {dica && <p className="mt-1 text-[0.85rem] text-muted">{dica}</p>}

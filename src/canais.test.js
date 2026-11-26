@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { variantesNumero, normalizarEvolution, chamadasEvolution, normalizarManychat, respostaManychat, sendContentManychat } from './canais.js';
+import { variantesNumero, normalizarEvolution, chamadasEvolution, normalizarManychat, respostaManychat, sendContentManychat, descreverFalha } from './canais.js';
 
 const fx = (n) => JSON.parse(readFileSync(new URL(`../tests/fixtures/${n}.json`, import.meta.url)));
 
@@ -51,4 +51,12 @@ test('número BR: com e sem o 9 extra são o mesmo contato', () => {
   assert.ok(variantesNumero('5571997071909').includes('557197071909'));
   assert.deepEqual(variantesNumero('5511987654321'), ['5511987654321', '551187654321']);
   assert.deepEqual(variantesNumero('123456789012345'), ['123456789012345']); // @lid ou outro país: só ele mesmo
+});
+
+test('descreverFalha: alerta legível em vez de "[object Object]"', () => {
+  const img = { endpoint: 'sendMedia', body: { number: '5571997071909', mediatype: 'image', media: 'https://x/a.png' } };
+  const evo400 = { error: { message: '400 - "{\\"status\\":400,\\"error\\":\\"Bad Request\\",\\"response\\":{\\"message\\":[\\"[object Object]\\"]}}"' } };
+  assert.match(descreverFalha(img, evo400), /^imagem para 5571997071909: o WhatsApp não aceitou o envio/);
+  assert.match(descreverFalha({ endpoint: 'sendText', body: { number: '1203@g.us' } }, { error: { message: 'timeout of 30000ms exceeded' } }), /^texto para o grupo: a Evolution não respondeu a tempo/);
+  assert.match(descreverFalha(img, { error: { message: '500 - Input buffer contains unsupported image format' } }), /não consegui abrir a imagem https:\/\/x\/a\.png/);
 });

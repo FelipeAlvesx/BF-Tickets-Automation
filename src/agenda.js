@@ -28,19 +28,22 @@ from reivindicadas r join app.agenda a on a.id=r.agenda_id left join app.eventos
 const PAINEL_INTERNO = 'http://painel:8080';
 
 // Monta as mensagens de uma linha: {grupo: [...] | null, story: [...] | null}.
+// Texto que fica vazio depois de trocar as variáveis não sai (a Evolution recusa texto vazio com 400).
 export function mensagensAgenda(linha, textos = {}) {
   const e = linha.evento ?? null;
-  const legenda = render(linha.texto ?? '', varsEvento(e));
-  const url = linha.imagem_url || e?.imagem_url || null;
-  const imagem = url?.startsWith('/img/') ? PAINEL_INTERNO + url : url;
-  const grupo = linha.enviar_grupo ? [imagem ? { tipo: 'imagem', url: imagem, texto: legenda } : { tipo: 'texto', texto: legenda }] : null;
-  let story = null;
+  const legenda = render(linha.texto ?? '', varsEvento(e)).trim();
+  const url = String(linha.imagem_url || e?.imagem_url || '').trim() || null;
+  const imagem = url?.startsWith('/img/') ? PAINEL_INTERNO + url : /^https?:\/\//.test(url ?? '') ? url : null;
+  const tem = (m) => m.tipo !== 'texto' || m.texto;
+  const grupo = linha.enviar_grupo ? [imagem ? { tipo: 'imagem', url: imagem, texto: legenda } : { tipo: 'texto', texto: legenda }].filter(tem) : [];
+  let story = [];
   if (linha.lembrete_story) {
     const aviso = textoBot(textos, 'admin_story');
     story = [imagem ? { tipo: 'imagem', url: imagem, texto: aviso } : { tipo: 'texto', texto: aviso }, { tipo: 'texto', texto: legenda }];
     if (e?.link_compra) story.push({ tipo: 'texto', texto: e.link_compra });
+    story = story.filter(tem);
   }
-  return { grupo, story };
+  return { grupo: grupo.length ? grupo : null, story: story.length ? story : null };
 }
 
 // Jitter de 0–60 s nos envios do grupo (anti-ban).
