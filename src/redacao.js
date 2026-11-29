@@ -107,6 +107,8 @@ const DINHEIRO = /R\$\s?\d[\d.,]*\d/g;
 const compacto = (s) => s.replace(/\s+/g, '');
 const SE_DIZ_HUMANA = /\b(eu )?sou (uma? )?(pessoa|humana|humano|gente de verdade)\b|\bnao sou (uma? )?(robo|bot|ia|maquina|assistente virtual|inteligencia artificial)\b/;
 
+const CHAMA_ALGUEM = /\bcham(o|ei|ar|ando|amos|ado)\b.{0,30}\b(equipe|atendente|alguem|pessoa)\b/;
+
 // Confere um bloco reescrito contra o rascunho. Devolve o motivo da recusa ou null (aprovado).
 export function conferir(original, baloes) {
   if (!Array.isArray(baloes) || !baloes.length || baloes.length > MAX_BALOES) return 'quantidade de balões';
@@ -135,6 +137,9 @@ export function conferir(original, baloes) {
   // Listas de opções continuam numeradas, para o cliente responder com o número.
   const opcao = [...original.matchAll(/^(\d+) - /gm)].map((m) => m[1]).find((n) => !new RegExp(`^\\s*${n}\\s*[-–).]`, 'm').test(texto));
   if (opcao) return `faltou a opção ${opcao} da lista`;
+  // Fala sem número também pode mudar de assunto: a pergunta não some e ninguém é "chamado" do nada.
+  if (original.includes('?') && !texto.includes('?')) return 'sumiu a pergunta';
+  if (CHAMA_ALGUEM.test(normalizar(texto)) && !CHAMA_ALGUEM.test(normalizar(original))) return 'inventou que chamou alguém';
   return null;
 }
 

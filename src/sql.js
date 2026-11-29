@@ -57,12 +57,13 @@ export function sqlGravar(ctx, r) {
 }
 
 // Tudo que o core precisa numa ida ao banco: conversa, eventos ativos, textos, config e as últimas
-// mensagens (para a conversa humanizada lembrar o que já foi dito).
+// mensagens (para a conversa humanizada lembrar o que já foi dito). Só as das últimas 24 h, o mesmo prazo
+// em que o roteiro recomeça: com papo de dias atrás a IA continua o assunto antigo em vez de reescrever.
 export function sqlCarregar(canal, contatoId) {
   return `select
   (select to_jsonb(c) from app.conversas c where c.canal=${lit(canal)} and c.contato_id=${lit(contatoId)}) as conversa,
   (select coalesce(jsonb_agg(jsonb_build_object('direcao', h.direcao, 'texto', h.texto) order by h.id), '[]') from (
-    select id, direcao, texto from app.historico where canal=${lit(canal)} and contato_id=${lit(contatoId)} order by id desc limit 16) h) as historico,
+    select id, direcao, texto from app.historico where canal=${lit(canal)} and contato_id=${lit(contatoId)} and criado_em > now() - interval '24 hours' order by id desc limit 16) h) as historico,
   (select coalesce(jsonb_agg(to_jsonb(e) order by e.data_evento), '[]') from app.eventos e where e.ativo) as eventos,
   (select coalesce(jsonb_object_agg(chave, texto), '{}') from app.mensagens) as textos,
   (select coalesce(jsonb_object_agg(chave, valor), '{}') from app.config) as config,

@@ -32,6 +32,10 @@ test('conferir: aceita reescrita com os mesmos números, recusa o que muda o con
   const setores = 'Show (2º lote): qual setor?\n\n1 - Pista — R$ 90,00\n2 - VIP — R$ 180,00';
   assert.match(conferir(setores, ['Qual setor no Show?', '1 - Pista — R$ 90,00\n2 - VIP — R$ 180,00']), /sumiu o número 2/);
   assert.match(conferir('Show (sem taxa): qual setor?', ['Show: qual setor você quer?']), /sem taxa/);
+  const oi = 'Oi, Ana! Aqui é Bia.\nTá procurando ingresso ou quer vender o seu?';
+  assert.match(conferir(oi, ['Você já está falando com a gente por aqui 😊']), /sumiu a pergunta/);
+  assert.match(conferir(oi, ['Já chamei alguém da equipe, tá?']), /chamou alguém/);
+  assert.equal(conferir('Vou chamar alguém da equipe, só um instante!', ['Já vou chamar alguém da equipe pra você 🙏']), null);
 });
 
 test('aplicar: blocos aprovados reescritos, recusados com o texto padrão, fixa intacta no meio', () => {
