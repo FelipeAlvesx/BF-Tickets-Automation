@@ -13,7 +13,7 @@ export default function Textos() {
   const lista = (data ?? []).filter(t => !busca || `${t.chave} ${t.texto}`.toLowerCase().includes(busca.toLowerCase()))
   return (
     <Page>
-      <PageHeader title="Textos do bot" subtitle="Tudo que o bot fala. Mantenha as {variáveis} entre chaves: elas viram nome do evento, preço, número do pedido…" />
+      <PageHeader title="Textos do bot" subtitle="Tudo que o bot fala. Com a conversa humanizada ligada (Ajustes), a IA usa estes textos como base e reescreve com as palavras dela. Mantenha as {variáveis} entre chaves: elas viram nome do evento, preço, número do pedido…" />
       <label className="relative mb-6 block max-w-sm">
         <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-faint" />
         <input className="field pl-9" placeholder="Buscar texto" value={busca} onChange={e => setBusca(e.target.value)} />

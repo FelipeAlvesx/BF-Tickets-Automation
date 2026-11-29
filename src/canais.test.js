@@ -22,11 +22,12 @@ test('Evolution: texto, imagem, pdf, fromMe, grupo, @lid', () => {
 
 test('Evolution: chamadas com digitando proporcional', () => {
   const [t, i, d] = chamadasEvolution('5571', [{ tipo: 'texto', texto: 'oi' }, { tipo: 'imagem', url: 'https://x/a.jpg', texto: 'arte' }, { tipo: 'documento', base64: 'JVB', mimetype: 'application/pdf', texto: 'pdf' }]);
-  assert.deepEqual(t, { endpoint: 'sendText', body: { number: '5571', text: 'oi', delay: 1050 } });
+  assert.equal(t.endpoint, 'sendText');
+  assert.ok(t.body.delay >= 1060 && t.body.delay <= 1760, 'digitando ~1 s + 30 ms por letra + variação');
   assert.equal(i.body.mediatype, 'image');
   assert.equal(i.body.media, 'https://x/a.jpg');
   assert.equal(d.body.fileName, 'comprovante.pdf');
-  assert.equal(chamadasEvolution('1', [{ tipo: 'texto', texto: 'x'.repeat(999) }])[0].body.delay, 4000);
+  assert.ok(chamadasEvolution('1', [{ tipo: 'texto', texto: 'x'.repeat(999) }])[0].body.delay <= 6700, 'texto longo para em ~6 s');
 });
 
 test('ManyChat: entrada, comprovante e resposta v2', () => {

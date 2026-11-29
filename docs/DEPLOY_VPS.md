@@ -108,4 +108,6 @@ make restore F=backups/bf-AAAAMMDD-HHMM.dump
 git pull && make up && make import
 ```
 
+Quem veio da versão com a Anthropic: antes, acrescente `OPENAI_API_KEY=...` no `.env` da VPS (as linhas `LLM_*` não são mais lidas e podem ser apagadas).
+
 Para trocar a versão de uma imagem, edite a tag no `docker-compose.yml` (nunca use `latest`), confira as notas de versão e rode `make up`.

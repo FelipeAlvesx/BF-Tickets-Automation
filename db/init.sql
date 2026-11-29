@@ -128,7 +128,9 @@ insert into config (chave, valor) values
   ('admin_numero', ''),            -- preenchido pelo zz-config.sh a partir do .env
   ('grupo_jid', ''),               -- scripts/listar-grupos.sh ou painel > WhatsApp
   ('pausa_humano_horas', '12'),
-  ('bot_ligado', 'true');
+  ('bot_ligado', 'true'),
+  ('humanizar', 'true'),           -- a IA reescreve as respostas no jeito da atendente (src/redacao.js)
+  ('atendente_nome', 'Bia');
 
 insert into eventos (nome, data_evento, local, link_compra, preco, imagem_url) values
   ('Festival Verão Bahia', (current_date + 30 + time '22:00') at time zone 'America/Bahia', 'Arena Fonte Nova, Salvador', 'https://bftickets.exemplo/verao', 150.00, null),

@@ -4,11 +4,11 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import pg from 'pg';
-import Anthropic from '@anthropic-ai/sdk';
 import { tabela, sqlInserir, sqlAtualizar, sqlApagar, autorizado } from './crud.mjs';
 import { pedidoLegenda, lerLegenda } from './legenda.mjs';
 // Mesmas regras de preço/lote/promo do bot (src/ da raiz; na imagem fica em /src).
-import { render, varsEvento, precoTexto, loteAtual, nomeLote, promosAtivas } from '../../src/templates.js';
+import { render, varsEvento, precoTexto, loteAtual, nomeLote, promosAtivas, TEXTOS_PADRAO } from '../../src/templates.js';
+import { TEXTOS_ANTERIORES } from '../../src/textos_anteriores.js';
 
 const E = process.env;
 const INST = E.EVOLUTION_INSTANCE;
@@ -114,7 +114,6 @@ async function comandoAdmin(texto) {
 // Ficam no Postgres (já está no backup) e saem em /img/<uuid>.jpg sem login: a Evolution busca pela rede
 // interna (http://painel:8080) e o id não é adivinhável. A arte vai para um grupo, não é dado sensível.
 const IMG = /^\/img\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jpg$/;
-const ia = E.LLM_API_KEY ? new Anthropic({ apiKey: E.LLM_API_KEY, baseURL: E.LLM_BASE_URL || undefined, timeout: 60000, maxRetries: 1 }) : null;
 
 async function servirImagem(id, res) {
   try {
@@ -139,8 +138,28 @@ async function salvarImagem(b) {
   return { url: `/img/${r.id}.jpg` };
 }
 
+// OpenAI por fetch, com a mesma chave do bot (OPENAI_API_KEY).
+async function chamarIA(corpo) {
+  let r;
+  try {
+    r = await fetch(`${E.OPENAI_BASE_URL || 'https://api.openai.com'}/v1/chat/completions`, {
+      method: 'POST', headers: { Authorization: `Bearer ${E.OPENAI_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(corpo), signal: AbortSignal.timeout(60000),
+    });
+  } catch {
+    throw erro(502, 'A IA não respondeu. Tente de novo.');
+  }
+  const j = await r.json().catch(() => null);
+  if (r.ok) return j;
+  // A mensagem da OpenAI para chave errada repete um pedaço dela: não mostra.
+  const motivo = r.status === 401 ? 'a OPENAI_API_KEY não é válida'
+    : j?.error?.code === 'insufficient_quota' ? 'acabou o crédito na conta da OpenAI (Billing)'
+    : j?.error?.message ?? 'sem detalhe';
+  throw erro(502, `A IA recusou o pedido (${r.status}): ${motivo}`);
+}
+
 async function gerarLegenda(b) {
-  if (!ia) throw erro(400, 'Falta LLM_API_KEY no .env (a mesma chave do bot) para gerar texto.');
+  if (!E.OPENAI_API_KEY) throw erro(400, 'Falta OPENAI_API_KEY no .env (a mesma chave do bot) para gerar texto.');
   const u = String(b.imagem_url ?? '');
   const eventoId = Number(b.evento_id) || null;
   let imagem = null;
@@ -148,20 +167,14 @@ async function gerarLegenda(b) {
   if (id) {
     const [r] = await q('select dados from app.imagens where id=$1', [id]);
     if (!r) throw erro(404, 'Imagem não encontrada. Envie de novo.');
-    imagem = { type: 'base64', media_type: 'image/jpeg', data: r.dados.toString('base64') };
-  } else if (/^https:\/\//.test(u)) imagem = { type: 'url', url: u };
+    imagem = `data:image/jpeg;base64,${r.dados.toString('base64')}`;
+  } else if (/^https:\/\//.test(u)) imagem = u;
   else if (!eventoId) throw erro(400, 'Envie uma imagem ou escolha o evento primeiro.');
   const eventos = await q('select * from app.eventos where ativo and data_evento > now() order by data_evento');
   const ev = eventos.find((e) => e.id === eventoId);
   const v = ev && varsEvento(ev);
   const dados = v && { lote: v.lote, promo: v.promo, atracoes: v.atracoes };
-  let resp;
-  try {
-    resp = await ia.messages.create(pedidoLegenda({ modelo: E.LLM_MODEL || 'claude-haiku-5-5', imagem, eventos, eventoId, dados }));
-  } catch (e) {
-    if (e instanceof Anthropic.APIError) throw erro(502, `A IA recusou o pedido (${e.status ?? 'sem resposta'}): ${e.error?.error?.message ?? e.message}`);
-    throw e;
-  }
+  const resp = await chamarIA(pedidoLegenda({ modelo: E.OPENAI_MODEL, imagem, eventos, eventoId, dados }));
   return lerLegenda(resp, eventos);
 }
 
@@ -366,5 +379,10 @@ await q(`alter table app.eventos add column if not exists setores text[] not nul
   add column if not exists lotes jsonb not null default '[]', add column if not exists promos jsonb not null default '[]',
   add column if not exists atracoes text, add column if not exists drive_pasta text;
 alter table app.pedidos add column if not exists setor text, add column if not exists lote text;
-update app.mensagens set texto = replace(texto, E'💰 {preco}\\n', E'💰 {preco}{extras}\\n') where chave = 'info_evento' and texto not like '%{extras}%'`);
+insert into app.config (chave, valor) values ('humanizar', 'true'), ('atendente_nome', 'Bia') on conflict do nothing`);
+// Textos do bot: entra o que é novo e troca o padrão antigo pelo novo só onde o dono não editou.
+for (const [chave, texto] of Object.entries(TEXTOS_PADRAO)) {
+  await q(`insert into app.mensagens (chave, texto) values ($1, $2)
+    on conflict (chave) do update set texto = excluded.texto where app.mensagens.texto = any($3)`, [chave, texto, TEXTOS_ANTERIORES[chave] ?? []]);
+}
 servidor.listen(8080, () => console.log('painel em :8080'));

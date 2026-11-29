@@ -46,7 +46,7 @@ const uuid = (s) => {
 const CRED = {
   pg: { postgres: { id: 'bfPostgres000001', name: 'BF Postgres' } },
   evo: { httpHeaderAuth: { id: 'bfEvolution00001', name: 'BF Evolution apikey' } },
-  llm: { httpHeaderAuth: { id: 'bfLLM00000000001', name: 'BF LLM (Anthropic)' } },
+  llm: { httpHeaderAuth: { id: 'bfLLM00000000001', name: 'BF LLM (OpenAI)' } },
   manychat: { httpHeaderAuth: { id: 'bfManychat000001', name: 'BF ManyChat API' } },
   mcHook: { httpHeaderAuth: { id: 'bfManychatHook01', name: 'BF ManyChat webhook' } },
   painel: { httpHeaderAuth: { id: 'bfPainelToken001', name: 'BF Painel token' } },
@@ -96,6 +96,8 @@ const responder = (name, corpo) => ({ name, type: 'n8n-nodes-base.respondToWebho
 
 // ── workflows ──────────────────────────────────────────────────────────
 const PROMPT = JSON.stringify(ler('prompts/extrator.md').trim());
+const PROMPT_REDATOR = JSON.stringify(ler('prompts/redator.md').trim());
+const OPENAI_URL = '={{ $env.OPENAI_BASE_URL }}/v1/chat/completions';
 
 const enviar = workflow(W.enviar, '06 · Enviar WhatsApp', [
   gatilho(),
@@ -109,7 +111,9 @@ return out;`),
   // Uma mensagem que falha (ex.: URL da imagem fora do ar) não pode derrubar as seguintes:
   // continua o envio, grava o que saiu e só no fim levanta o erro (que vira alerta ao admin).
   // Falha passageira (o WhatsApp não confirma o número na hora, Evolution lenta) tenta mais 2 vezes, 5 s depois.
-  http('Evolution', '={{ $env.EVOLUTION_URL }}/message/{{ $json.endpoint }}/{{ $env.EVOLUTION_INSTANCE }}', '={{ JSON.stringify($json.body) }}', 'evo', { onError: 'continueRegularOutput', retryOnFail: true, maxTries: 3, waitBetweenTries: 5000 }, { batching: { batch: { batchSize: 1, batchInterval: 300 } }, timeout: 30000 }),
+  // Uma por vez: a nova tentativa do n8n refaz o node inteiro, e com o lote junto repetiria o que já tinha saído.
+  { name: 'Uma por vez', type: 'n8n-nodes-base.splitInBatches', typeVersion: 3, parameters: { batchSize: 1, options: {} } },
+  http('Evolution', '={{ $env.EVOLUTION_URL }}/message/{{ $json.endpoint }}/{{ $env.EVOLUTION_INSTANCE }}', '={{ JSON.stringify($json.body) }}', 'evo', { onError: 'continueRegularOutput', retryOnFail: true, maxTries: 3, waitBetweenTries: 5000 }, { timeout: 30000 }),
   code('Ids enviados', ['sql', 'canais'], `
 const chamadas = $('Montar chamadas').all().map((i) => i.json);
 const itens = $input.all().map((i) => i.json);
@@ -122,7 +126,7 @@ const f = $('Ids enviados').first().json;
 if (f.falhas) throw new Error(\`\${f.falhas} envio(s) não saíram (já tentei 3 vezes): \${f.motivo.slice(0, 400)}\`);
 return [];`),
 // Sem alerta próprio: a falha sobe para quem chamou (agenda, atendimento...), que alerta uma vez só.
-], [['Entrada', 'Montar chamadas'], ['Montar chamadas', 'Evolution'], ['Evolution', 'Ids enviados'], ['Ids enviados', 'Gravar ids'], ['Gravar ids', 'Conferir falhas']], { erro: false });
+], [['Entrada', 'Montar chamadas'], ['Montar chamadas', 'Uma por vez'], ['Uma por vez', 'Evolution', 1], ['Evolution', 'Uma por vez'], ['Uma por vez', 'Ids enviados', 0], ['Ids enviados', 'Gravar ids'], ['Gravar ids', 'Conferir falhas']], { erro: false });
 
 const core = workflow(W.core, '04 · Core (atendimento)', [
   gatilho(),
@@ -135,36 +139,59 @@ const PROMPT = ${PROMPT};
 const e = $('Entrada').first().json;
 const d = $input.first().json;
 const ctx = { canal: e.canal, contato_id: e.contato_id, nome: e.nome, texto: e.texto, midia: e.midia ?? null,
-  conversa: d.conversa, eventos: d.eventos, textos: d.textos, config: d.config, agora: d.agora, prompt: PROMPT, modelo: $env.LLM_MODEL };
+  conversa: d.conversa, eventos: d.eventos, textos: d.textos, config: d.config, agora: d.agora, historico: d.historico ?? [],
+  prompt: PROMPT, modelo: $env.OPENAI_MODEL };
 const r = processar(ctx);
 return [{ json: { ctx, r, precisaLLM: !!r.precisaLLM, llm: r.llm ?? null } }];`),
   { name: 'Precisa LLM?', type: 'n8n-nodes-base.if', typeVersion: 2.2, parameters: {
     conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'loose', version: 2 }, combinator: 'and',
       conditions: [{ id: uuid('cond-llm'), leftValue: '={{ $json.precisaLLM }}', rightValue: '', operator: { type: 'boolean', operation: 'true', singleValue: true } }] },
     options: {} } },
-  http('LLM', '={{ $env.LLM_BASE_URL }}/v1/messages', '={{ JSON.stringify($json.llm) }}', 'llm', { onError: 'continueRegularOutput' }, { timeout: 8000 },
-    { sendHeaders: true, specifyHeaders: 'keypair', headerParameters: { parameters: [{ name: 'anthropic-version', value: '2026-10-21' }] } }),
-  code('Decidir', ['estados', 'sql'], `
+  http('LLM', OPENAI_URL, '={{ JSON.stringify($json.llm) }}', 'llm', { onError: 'continueRegularOutput' }, { timeout: 8000 }),
+  code('Decidir', ['estados', 'redacao'], `
+const PROMPT_REDATOR = ${PROMPT_REDATOR};
 const p = $('Processar').first().json;
 let r = p.r;
+let iaFora = false;
 if (p.precisaLLM) {
   const resp = $input.first().json;
-  r = processar(p.ctx, resp && resp.content ? resp : {}); // LLM fora do ar = baixa confiança
+  iaFora = !resp?.choices;
+  r = processar(p.ctx, iaFora ? {} : resp); // LLM fora do ar = baixa confiança
 }
-return [{ json: { r, sql: sqlGravar(p.ctx, r) } }];`),
+// Conversa humanizada: a IA reescreve as falas (src/redacao.js). Com a IA fora do ar, nem tenta.
+const redigir = !iaFora && deveRedigir(p.ctx, r.mensagens)
+  ? pedidoRedacao({ ctx: p.ctx, mensagens: r.mensagens, prompt: PROMPT_REDATOR, modelo: $env.OPENAI_MODEL }) : null;
+// O ManyChat (Instagram) espera a resposta na hora: a redação tem menos tempo lá.
+return [{ json: { r, ctx: p.ctx, redigir, humanizar: !!redigir, timeout: p.ctx.canal === 'instagram' ? 4000 : 8000 } }];`),
+  { name: 'Humanizar?', type: 'n8n-nodes-base.if', typeVersion: 2.2, parameters: {
+    conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'loose', version: 2 }, combinator: 'and',
+      conditions: [{ id: uuid('cond-humanizar'), leftValue: '={{ $json.humanizar }}', rightValue: '', operator: { type: 'boolean', operation: 'true', singleValue: true } }] },
+    options: {} } },
+  http('Redação', OPENAI_URL, '={{ JSON.stringify($json.redigir) }}', 'llm', { onError: 'continueRegularOutput' }, { timeout: '={{ $json.timeout }}' }),
+  code('Finalizar', ['redacao', 'sql'], `
+const d = $('Decidir').first().json;
+const r = { ...d.r };
+if (d.redigir) {
+  // Bloco que a conferência recusa (ou IA fora do ar) sai com o texto padrão; r.redacao diz o motivo.
+  const a = aplicarRedacao(r.mensagens, $input.first().json);
+  r.mensagens = a.mensagens;
+  r.redacao = a.problemas;
+}
+return [{ json: { r, sql: sqlGravar(d.ctx, r) } }];`),
   pg('Gravar'),
   code('Avisos admin', [], `
-const { r } = $('Decidir').first().json;
+const { r } = $('Finalizar').first().json;
 const admin = $('Processar').first().json.ctx.config?.admin_numero;
 const mensagens = (r.acoes ?? []).filter((a) => a.tipo === 'avisar_admin').flatMap((a) => a.mensagens);
 return [{ json: { numero: admin && mensagens.length ? admin : null, mensagens } }];`),
   executar('Avisar admin', W.enviar, { alwaysOutputData: true }),
   code('Retorno', [], `
-const { r } = $('Decidir').first().json;
-return [{ json: { mensagens: r.mensagens, estado: r.estado } }];`),
+const { r } = $('Finalizar').first().json;
+return [{ json: { mensagens: r.mensagens, estado: r.estado, redacao: r.redacao ?? null } }];`),
 ], [
   ['Entrada', 'SQL carregar'], ['SQL carregar', 'Carregar'], ['Carregar', 'Processar'], ['Processar', 'Precisa LLM?'],
-  ['Precisa LLM?', 'LLM', 0], ['Precisa LLM?', 'Decidir', 1], ['LLM', 'Decidir'], ['Decidir', 'Gravar'],
+  ['Precisa LLM?', 'LLM', 0], ['Precisa LLM?', 'Decidir', 1], ['LLM', 'Decidir'], ['Decidir', 'Humanizar?'],
+  ['Humanizar?', 'Redação', 0], ['Humanizar?', 'Finalizar', 1], ['Redação', 'Finalizar'], ['Finalizar', 'Gravar'],
   ['Gravar', 'Avisos admin'], ['Avisos admin', 'Avisar admin'], ['Avisar admin', 'Retorno'],
 ]);
 
@@ -217,12 +244,18 @@ return [{ json: { canal: 'whatsapp', contato_id: $('Rotear').first().json.contat
   executar('Core', W.core),
   code('Para enviar', [], `
 const r = $input.first().json;
-return [{ json: { numero: $('Para o core').first().json.contato_id, mensagens: r.mensagens ?? [] } }];`),
+if (!r.mensagens?.length) return []; // bot pausado ou nada a dizer: a mensagem fica como não lida no celular
+const numero = $('Para o core').first().json.contato_id;
+return [{ json: { numero, mensagens: r.mensagens, lida: { readMessages: [{ remoteJid: \`\${numero}@s.whatsapp.net\`, fromMe: false, id: $('Normalizar').first().json.id }] } } }];`),
+  // Como uma pessoa: lê (tiques azuis), depois aparece "digitando…" e a resposta.
+  http('Marcar lida', '={{ $env.EVOLUTION_URL }}/chat/markMessageAsRead/{{ $env.EVOLUTION_INSTANCE }}', '={{ JSON.stringify($json.lida) }}', 'evo', { onError: 'continueRegularOutput' }, { timeout: 5000 }),
+  code('Resposta', [], `return $('Para enviar').all().map((i) => ({ json: { numero: i.json.numero, mensagens: i.json.mensagens } }));`),
   executar('Enviar', W.enviar),
 ], [
   ['Evolution', 'Normalizar'], ['Normalizar', 'Registrar'], ['Registrar', 'Rotear'], ['Rotear', 'Rota'],
   ['Rota', 'Admin', 0], ['Rota', 'Pausar chat', 1], ['Rota', 'Debounce', 2],
-  ['Debounce', 'Juntar'], ['Juntar', 'Para o core'], ['Para o core', 'Core'], ['Core', 'Para enviar'], ['Para enviar', 'Enviar'],
+  ['Debounce', 'Juntar'], ['Juntar', 'Para o core'], ['Para o core', 'Core'], ['Core', 'Para enviar'], ['Para enviar', 'Marcar lida'],
+  ['Marcar lida', 'Resposta'], ['Resposta', 'Enviar'],
 ]);
 
 const instagram = workflow(W.instagram, '03 · Entrada Instagram (ManyChat)', [

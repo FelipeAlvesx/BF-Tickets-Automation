@@ -119,8 +119,8 @@ services:
       # Valores lidos pelos workflows via $env
       EVOLUTION_URL: http://evolution:8080
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE}
-      LLM_BASE_URL: ${LLM_BASE_URL}
-      LLM_MODEL: ${LLM_MODEL}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
       DEBOUNCE_SEGUNDOS: ${DEBOUNCE_SEGUNDOS:-6}
       PAUSA_HUMANO_HORAS: ${PAUSA_HUMANO_HORAS:-12}
     volumes:
@@ -176,9 +176,9 @@ services:
       N8N_URL: http://n8n:5678
       MANYCHAT_API_KEY: ${MANYCHAT_API_KEY:-}
       # Texto da agenda gerado a partir da arte (botão "Gerar com IA")
-      LLM_BASE_URL: ${LLM_BASE_URL}
-      LLM_API_KEY: ${LLM_API_KEY}
-      LLM_MODEL: ${LLM_MODEL}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-}
       # Seletor de fotos do Google Drive (docs/SETUP.md). Vazio = só upload do computador.
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}

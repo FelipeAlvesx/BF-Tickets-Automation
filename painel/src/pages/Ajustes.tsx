@@ -40,6 +40,17 @@ export default function Ajustes() {
         </div>
       </Bloco>
 
+      <Bloco titulo="Jeito de conversar" texto="Ligada, a IA reescreve cada resposta como uma atendente de Salvador, lendo a conversa. O roteiro, os preços, os links e a chave Pix continuam saindo exatamente do cadastro; se a IA mexer num valor, sai o texto padrão.">
+        <Liga rotulo="Conversa humanizada" dica={valor('humanizar') === 'false' ? 'Desligada: o bot usa os textos padrão (Textos do bot).' : 'Ligada: cerca de 1 a 2 s a mais por resposta.'}
+          on={valor('humanizar') !== 'false'} onChange={v => salvar('humanizar', { valor: v ? 'true' : 'false' }, v ? 'Conversa humanizada ligada' : 'Conversa humanizada desligada')} />
+        <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); salvarCampos(['atendente_nome'], 'Nome da atendente salvo') }}>
+          <Campo rotulo="Nome da atendente" dica="Como ela se apresenta. Se o cliente perguntar se é robô, ela diz que é a assistente virtual da BF e oferece alguém da equipe.">
+            <input className="field w-64" value={form.atendente_nome ?? ''} onChange={e => setForm(f => ({ ...f, atendente_nome: e.target.value }))} placeholder="Bia" />
+          </Campo>
+          <button className="btn-primary" disabled={!mudou(['atendente_nome']) || !(form.atendente_nome ?? '').trim()}>Salvar</button>
+        </form>
+      </Bloco>
+
       <Bloco titulo="Pix" texto="O que o bot manda quando o cliente escolhe pagar por Pix.">
         <form className="space-y-4" onSubmit={e => { e.preventDefault(); salvarCampos(PIX.map(p => p[0]), 'Pix atualizado') }}>
           {PIX.map(([k, r, d]) => <Campo key={k} rotulo={r} dica={d}><input className="field" value={form[k] ?? ''} onChange={e => setForm(f => ({ ...f, [k]: e.target.value }))} /></Campo>)}

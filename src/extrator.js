@@ -1,7 +1,7 @@
 // Atalhos sem LLM (regex/keywords) e o contrato do LLM extrator.
 // O LLM só classifica/extrai; preço, link e textos vêm sempre do banco.
 
-export const INTENCOES = ['comprar', 'vender', 'duvida_evento', 'duvida_outra', 'humano', 'cancelar', 'listar_eventos', 'saudacao', 'outro'];
+export const INTENCOES = ['comprar', 'vender', 'duvida_evento', 'duvida_outra', 'humano', 'cancelar', 'listar_eventos', 'saudacao', 'agradecimento', 'pergunta_robo', 'outro'];
 
 export function normalizar(s) {
   return String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -29,6 +29,18 @@ export function opcaoMenu(texto) {
   return m ? Number(m[1]) : null;
 }
 
+const ORDINAIS = { primeir: 1, segund: 2, terceir: 3, quart: 4, quint: 5 };
+
+// Escolha falada numa lista de `total` opções: "o primeiro", "quero a segunda", "pode ser o último".
+// Só vale a mensagem inteira; "segunda", "quarta" e "quinta" soltas são dia da semana.
+export function opcaoFalada(texto, total) {
+  const t = normalizar(texto);
+  if (/^(segunda|quarta|quinta)\W*$/.test(t)) return null;
+  const m = t.match(/^(?:(?:eu )?(?:quero|prefiro|pode ser) )?(?:(?:o|a|esse|essa) )?(primeir|segund|terceir|quart|quint|ultim)[oa](?: (?:opcao|evento|show|festa|setor|ai|mesmo))*[\s.!]*$/);
+  const n = m && (m[1] === 'ultim' ? total : ORDINAIS[m[1]]);
+  return n && n <= total ? n : null;
+}
+
 const PALAVRAS_VAZIAS = new Set(['show', 'festa', 'evento', 'com', 'para', 'pra', 'dos', 'das', 'the', 'and', 'tour', 'ingresso']);
 
 // Evento citado pelo nome (inteiro ou palavra distintiva de >=4 letras que só um evento tem).
@@ -42,6 +54,9 @@ export function acharEvento(texto, eventos) {
 }
 
 const KW = {
+  // "é robô?", "tô falando com uma pessoa?", "vc é uma IA?" (antes de "humano", que chama atendente)
+  pergunta_robo: /\b(falando|conversando) com\s+(um |uma )?(robo|bot|chatbot|ia|inteligencia artificial|maquina|pessoa|humano|humana|gente de verdade|alguem de verdade)\b|\b(voce|vc|tu|ce)\s+(e|eh)\s+(um |uma )?(robo|bot|ia|humano|humana|pessoa|gente|real|maquina|de verdade)\b|\b(isso|aqui)\s+(e|eh)\s+(um |uma )?(robo|bot|ia|automatico)\b|^(e|eh)\s+(um |uma )?(robo|bot|chatbot|ia|humano|humana|pessoa|gente de verdade)\s*\??$/,
+  agradecimento: /^(muito\s+)?(obrigad[oa]|obg|brigad[oa]|valeu|vlw|agradecid[oa]|tmj|show|top|massa|perfeito|beleza|blz|ok|okay|certo|combinado|fechou)( (demais|mesmo|viu|ta|!))*[!.\s👍🙏😊❤️]*$/u,
   cancelar: /^(cancelar|cancela|recomecar|reiniciar|menu|sair|voltar ao inicio|comecar de novo)[.!]?$/,
   humano: /\b(atendente|humano|pessoa real|falar com (alguem|uma pessoa|voce)|suporte)\b/,
   listar_eventos: /^(eventos|ver eventos|quais (sao os )?eventos.*|lista de eventos|agenda)\??$/,
@@ -59,6 +74,8 @@ export function atalhos(texto, eventos = []) {
   const quantidade = extrairQuantidade(t);
   const base = { evento_id: evento?.id ?? null, quantidade, confianca: 1 };
   if (KW.cancelar.test(t)) return { ...base, intencao: 'cancelar' };
+  if (KW.pergunta_robo.test(t)) return { ...base, intencao: 'pergunta_robo' };
+  if (KW.agradecimento.test(t)) return { ...base, intencao: 'agradecimento' };
   if (KW.humano.test(t)) return { ...base, intencao: 'humano' };
   if (KW.listar_eventos.test(t)) return { ...base, intencao: 'listar_eventos' };
   if (KW.saudacao.test(t)) return { ...base, intencao: 'saudacao' };
@@ -72,44 +89,70 @@ export function atalhos(texto, eventos = []) {
 export function intencaoGlobal(texto) {
   const t = normalizar(texto);
   if (KW.cancelar.test(t)) return 'cancelar';
+  if (KW.pergunta_robo.test(t)) return 'pergunta_robo';
   if (KW.humano.test(t)) return 'humano';
   if (KW.listar_eventos.test(t)) return 'listar_eventos';
   return null;
 }
 
-// Corpo da chamada à API Messages da Anthropic (POST /v1/messages). `prompt` vem de prompts/extrator.md.
-// Haiku 5.5 rejeita temperature/top_p/top_k (por isso ficam de fora: o determinismo vem do prompt curto
-// e do JSON fechado) e pensa por padrão: desligado + effort low, porque só classificamos.
+// ── API da OpenAI (POST /v1/chat/completions): um formato só para o bot (n8n) e o painel ──
+export const MODELO_PADRAO = 'gpt-6-luna';
+
+// A resposta vem sempre em JSON fechado (schema estrito: todo campo obrigatório, sem campo extra).
+// reasoning_effort 'none' por padrão: o raciocínio atrasa e conta no max_completion_tokens. Sem
+// temperature/top_p. store false: a conversa não fica guardada na conta da OpenAI.
+export function pedidoIA({ modelo, sistema, usuario, nome, schema, max, esforco = 'none' }) {
+  return {
+    model: modelo || MODELO_PADRAO,
+    messages: [{ role: 'developer', content: sistema }, { role: 'user', content: usuario }],
+    max_completion_tokens: max,
+    reasoning_effort: esforco,
+    response_format: { type: 'json_schema', json_schema: { name: nome, strict: true, schema } },
+    store: false,
+  };
+}
+
+// Resposta -> objeto do JSON, ou null (erro da API, recusa, cortada no limite, filtrada, JSON quebrado).
+export function lerIA(resp) {
+  const c = resp?.choices?.[0];
+  if (c?.finish_reason !== 'stop' || c.message?.refusal) return null;
+  try {
+    return JSON.parse(c.message.content);
+  } catch {
+    return null;
+  }
+}
+
+const SCHEMA_EXTRATOR = {
+  type: 'object', additionalProperties: false,
+  required: ['intencao', 'evento_id', 'quantidade', 'nome', 'cpf', 'email', 'confianca'],
+  properties: {
+    intencao: { type: 'string', enum: INTENCOES },
+    evento_id: { type: ['integer', 'null'] }, quantidade: { type: ['integer', 'null'] },
+    nome: { type: ['string', 'null'] }, cpf: { type: ['string', 'null'] }, email: { type: ['string', 'null'] },
+    confianca: { type: 'number' },
+  },
+};
+
+// Classificação de mensagem ambígua. `prompt` vem de prompts/extrator.md.
 export function pedidoLLM({ prompt, modelo, texto, estado, eventos }) {
   const lista = eventos.map((e) => `${e.id}: ${e.nome}`).join('\n') || '(nenhum)';
-  return {
-    model: modelo,
-    max_tokens: 300,
-    thinking: { type: 'disabled' },
-    output_config: { effort: 'low' },
-    system: prompt,
-    messages: [{ role: 'user', content: `Estado: ${estado}\nEventos ativos:\n${lista}\n\nMensagem: ${texto}` }],
-  };
+  return pedidoIA({ modelo, sistema: prompt, usuario: `Estado: ${estado}\nEventos ativos:\n${lista}\n\nMensagem: ${texto}`, nome: 'classificacao', schema: SCHEMA_EXTRATOR, max: 300 });
 }
 
 // Lê a resposta do LLM e devolve um objeto seguro (valores fora do contrato viram null).
 export function lerRespostaLLM(resp, eventos = []) {
-  const vazio = { intencao: 'outro', evento_id: null, quantidade: null, nome: null, cpf: null, email: null, confianca: 0 };
-  try {
-    const conteudo = (resp?.content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('');
-    const json = JSON.parse(conteudo.slice(conteudo.indexOf('{'), conteudo.lastIndexOf('}') + 1));
-    const ids = new Set(eventos.map((e) => Number(e.id)));
-    const q = Number(json.quantidade);
-    return {
-      intencao: INTENCOES.includes(json.intencao) ? json.intencao : 'outro',
-      evento_id: ids.has(Number(json.evento_id)) ? Number(json.evento_id) : null,
-      quantidade: Number.isInteger(q) && q > 0 ? q : null,
-      nome: typeof json.nome === 'string' && json.nome.trim() ? json.nome.trim() : null,
-      cpf: typeof json.cpf === 'string' ? json.cpf : null,
-      email: typeof json.email === 'string' ? json.email : null,
-      confianca: Math.max(0, Math.min(1, Number(json.confianca) || 0)),
-    };
-  } catch {
-    return vazio;
-  }
+  const json = lerIA(resp);
+  if (!json) return { intencao: 'outro', evento_id: null, quantidade: null, nome: null, cpf: null, email: null, confianca: 0 };
+  const ids = new Set(eventos.map((e) => Number(e.id)));
+  const q = Number(json.quantidade);
+  return {
+    intencao: INTENCOES.includes(json.intencao) ? json.intencao : 'outro',
+    evento_id: ids.has(Number(json.evento_id)) ? Number(json.evento_id) : null,
+    quantidade: Number.isInteger(q) && q > 0 ? q : null,
+    nome: typeof json.nome === 'string' && json.nome.trim() ? json.nome.trim() : null,
+    cpf: typeof json.cpf === 'string' ? json.cpf : null,
+    email: typeof json.email === 'string' ? json.email : null,
+    confianca: Math.max(0, Math.min(1, Number(json.confianca) || 0)),
+  };
 }

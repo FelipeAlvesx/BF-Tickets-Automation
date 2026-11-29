@@ -11,6 +11,8 @@ intencao, uma de:
 - cancelar: quer cancelar ou recomeçar
 - listar_eventos: quer saber quais eventos existem
 - saudacao: só cumprimento
+- agradecimento: só agradece ou confirma ("valeu", "obrigado", "beleza")
+- pergunta_robo: pergunta se está falando com robô, IA ou com uma pessoa
 - outro: nada disso
 
 Regras:

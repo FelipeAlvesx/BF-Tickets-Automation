@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { processar, lerValor } from './estados.js';
 import { sqlGravar, lit } from './sql.js';
+import { opcaoFalada } from './extrator.js';
 
 const EVENTOS = [
   { id: 1, nome: 'Festival Verão Bahia', data_evento: '2026-12-20T22:00:00-03:00', local: 'Arena Fonte Nova', link_compra: 'https://bf.example/verao', preco: '150.00', ticketeira: 'Ticketmaker' },
@@ -24,7 +25,7 @@ function conversa(entradas, { eventos = EVENTOS, llm } = {}) {
   return saidas;
 }
 const textos = (r) => r.mensagens.map((m) => m.texto).join('\n');
-const respostaLLM = (json) => ({ content: [{ type: 'text', text: JSON.stringify(json) }] });
+const respostaLLM = (json) => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(json) } }] });
 
 test('fluxo Pix completo', () => {
   const s = conversa(['oi', '1', '1', '2', 'pix', { midia: { tipo: 'imagem', mimetype: 'image/jpeg', ref: 'wa:ABC' } }, 'Ana Maria Souza\n529.982.247-25\nana@exemplo.com', 'e aí?']);
@@ -32,7 +33,7 @@ test('fluxo Pix completo', () => {
   assert.match(textos(s[0]), /Oi, Ana!/);
   assert.equal(s[1].estado, 'escolhendo_evento');
   assert.equal(s[2].estado, 'escolhendo_qtd');
-  assert.match(textos(s[2]), /Festival Verão Bahia — R\$ 150,00/);
+  assert.match(textos(s[2]), /Festival Verão Bahia tá R\$ 150,00/);
   assert.equal(s[3].estado, 'escolhendo_pagamento');
   assert.match(textos(s[3]), /2x Festival Verão Bahia = R\$ 300,00/);
   // Pix: resumo, chave isolada, instrução
@@ -58,20 +59,20 @@ test('fluxo Pix completo', () => {
   assert.match(validar, /\/aprovar 42/);
   assert.match(validar, /\*\*\*\.982\.247-\*\*/);
   assert.match(validar, /Ticketeira: Ticketmaker/);
-  assert.match(textos(s[7]), /ainda está em validação/);
+  assert.match(textos(s[7]), /ainda tá em validação/);
   // Número do pedido só para o admin.
   assert.doesNotMatch(textos(s[6]) + textos(s[7]), /#42/);
-  assert.match(s[4].mensagens[2].texto, /manda aqui o comprovante/);
+  assert.match(s[4].mensagens[2].texto, /me manda o comprovante/);
 });
 
 test('dados aos poucos: cobra só o que falta; Instagram pede telefone', () => {
   const ig = (texto) => ({ canal: 'instagram', ...(typeof texto === 'string' ? { texto } : texto) });
   const s = conversa(['1', '1', '2', 'pix', { midia: { tipo: 'imagem', url: 'https://cdn/x.jpg' } }, 'Ana Maria Souza', 'já paguei', '529.982.247-24', '529.982.247-25 ana@ex.com', '(71) 99999-8888'].map(ig));
   assert.match(textos(s[4]), /Telefone com DDD/);
-  assert.match(textos(s[5]), /Ainda falta: CPF, e-mail da sua conta na Ticketmaker e telefone com DDD/);
+  assert.match(textos(s[5]), /Só falta: CPF, e-mail da sua conta na Ticketmaker e telefone com DDD/);
   assert.equal(s[6].estado, 'coletando_dados', '"já paguei" não vira nome nem avança');
   assert.match(textos(s[7]), /CPF não parece válido/);
-  assert.match(textos(s[8]), /Ainda falta: telefone com DDD/);
+  assert.match(textos(s[8]), /Só falta: telefone com DDD/);
   assert.equal(s[9].estado, 'aguardando_validacao');
   assert.equal(s[9].efeitos.atualizarPedido.telefone, '71999998888');
 });
@@ -80,7 +81,7 @@ test('Pix no Instagram: o pedido do comprovante fica com a coleta do ManyChat', 
   const s = conversa(['oi', '1', '1', '2', 'pix'].map((texto) => ({ canal: 'instagram', texto })));
   assert.equal(s[4].estado, 'aguardando_comprovante');
   assert.equal(s[4].mensagens.length, 3);
-  assert.equal(s[4].mensagens[2].texto, 'Titular: BF Tickets (Nubank).');
+  assert.equal(s[4].mensagens[2].texto, 'Tá no nome de BF Tickets (Nubank).');
 });
 
 test('fluxo link termina e volta ao início', () => {
@@ -102,11 +103,11 @@ test('quantidade inválida e CPF/e-mail inválidos não avançam', () => {
   assert.equal(s[2].estado, 'escolhendo_qtd');
   assert.match(textos(s[2]), /de 1 a 10/);
   assert.equal(s[3].estado, 'escolhendo_pagamento');
-  assert.match(textos(s[6]), /Ainda falta: nome completo, CPF/, 'nome sem sobrenome');
-  assert.match(textos(s[7]), /Ainda falta: CPF e e-mail/);
+  assert.match(textos(s[6]), /Só falta: nome completo, CPF/, 'nome sem sobrenome');
+  assert.match(textos(s[7]), /Só falta: CPF e e-mail/);
   assert.match(textos(s[8]), /CPF não parece válido/, 'CPF repetido');
   assert.match(textos(s[9]), /CPF não parece válido/, 'dígito errado');
-  assert.match(textos(s[10]), /Ainda falta: e-mail/);
+  assert.match(textos(s[10]), /Só falta: e-mail/);
   assert.equal(s[11].estado, 'coletando_dados', 'e-mail incompleto');
   assert.equal(s[12].estado, 'aguardando_validacao');
 });
@@ -136,7 +137,7 @@ test('intenções globais: atendente pausa e avisa admin', () => {
 test('intenções globais: listar eventos no meio do fluxo repergunta', () => {
   const s = conversa(['1', '1', 'eventos']);
   assert.equal(s[2].estado, 'escolhendo_qtd');
-  assert.match(textos(s[2]), /Eventos com ingresso/);
+  assert.match(textos(s[2]), /eventos com ingresso/);
   assert.match(textos(s[2]), /Quantos ingressos/);
 });
 
@@ -146,7 +147,7 @@ test('dúvida responde só com dados do banco; sem eventos passa para humano', (
   assert.match(textos(s[0]), /https:\/\/bf\.example\/verao/);
   const v = conversa(['qual o preço?'], { eventos: [] });
   assert.equal(v[0].estado, 'humano');
-  assert.match(textos(v[0]), /não temos eventos/);
+  assert.match(textos(v[0]), /não tem evento à venda/);
 });
 
 test('quero vender: coleta e registra oferta', () => {
@@ -162,15 +163,15 @@ test('texto ambíguo pede LLM; baixa confiança 2x passa para humano', () => {
   const ctx = { canal: 'instagram', contato_id: '99', texto: 'blz e aquele role la', agora: AGORA, eventos: EVENTOS, config: CONFIG, textos: {}, prompt: 'P', modelo: 'm' };
   const r = processar(ctx);
   assert.equal(r.precisaLLM, true);
-  assert.equal(r.llm.thinking.type, 'disabled');
-  assert.equal(r.llm.output_config.effort, 'low');
-  assert.ok(!('temperature' in r.llm), 'Haiku 5.5 rejeita temperature');
-  assert.equal(r.llm.system, 'P');
+  assert.equal(r.llm.reasoning_effort, 'none');
+  assert.equal(r.llm.response_format.json_schema.strict, true);
+  assert.ok(!('temperature' in r.llm) && !('max_tokens' in r.llm));
+  assert.deepEqual(r.llm.messages[0], { role: 'developer', content: 'P' });
   assert.equal(r.llm.model, 'm');
   const baixa = () => respostaLLM({ intencao: 'outro', confianca: 0.2 });
   const s = conversa(['hmm aquele role', 'sei la mano'], { llm: baixa });
   assert.equal(s[0].estado, 'inicio');
-  assert.match(textos(s[0]), /Não entendi/);
+  assert.match(textos(s[0]), /não peguei/);
   assert.equal(s[1].estado, 'humano');
 });
 
@@ -180,7 +181,7 @@ test('LLM extrai evento e quantidade; valores fora do contrato são ignorados', 
   const lixo = conversa(['xpto blah'], { llm: () => respostaLLM({ intencao: 'hackear', evento_id: 999, confianca: 5 }) });
   assert.equal(lixo[0].estado, 'inicio');
   const falhou = conversa(['xpto blah'], { llm: () => ({}) });
-  assert.match(textos(falhou[0]), /Não entendi/);
+  assert.match(textos(falhou[0]), /não peguei/);
 });
 
 test('bot desligado, pausa vigente e contexto expirado', () => {
@@ -241,7 +242,7 @@ test('lote vigente pula o vencido e cobra o setor do lote atual com desconto', (
   const s = conversa(['quero comprar', '3', 'pix'], { eventos: [SHOW] });
   // só a Pista está no 2º lote: escolhe sozinho e pede a quantidade com o preço do lote
   assert.equal(s[0].estado, 'escolhendo_qtd');
-  assert.match(textos(s[0]), /Show Lounge \(Pista\) — R\$ 60,00 \(2º lote, sem taxa\)/);
+  assert.match(textos(s[0]), /Show Lounge \(Pista\) tá R\$ 60,00 \(2º lote, sem taxa\)/);
   assert.match(textos(s[0]), /🔥 Leve 3 e ganhe 10%/);
   assert.doesNotMatch(textos(s[0]), /Vencida/);
   assert.match(textos(s[1]), /3x Show Lounge \(Pista\) = R\$ 162,00 \(10% off no Pix\)/);
@@ -264,4 +265,22 @@ test('todos os lotes esgotados passa para humano', () => {
   const [r] = conversa(['quero comprar'], { eventos: [ev] });
   assert.equal(r.estado, 'humano');
   assert.match(textos(r), /esgotaram/);
+});
+
+test('escolha falada ("o primeiro", "a segunda opção", "o último") vale para evento e setor', () => {
+  assert.match(textos(conversa(['quero ingresso', 'o primeiro'])[1]), /Festival Verão Bahia tá R\$ 150,00/);
+  assert.match(textos(conversa(['quero ingresso', 'pode ser o último!'])[1]), /Pagode do Rio Vermelho tá R\$ 60,00/);
+  const comSetor = [{ ...EVENTOS[0], setores: ['Pista', 'VIP'], lotes: [{ nome: '1º lote', precos: [50, 90] }] }];
+  assert.match(textos(conversa(['quero ingresso', 'a segunda opção'], { eventos: comSetor })[1]), /\(VIP\) tá R\$ 90,00/);
+  // Só a mensagem inteira, sem confundir com dia da semana nem passar do fim da lista.
+  for (const t of ['na sexta', 'segunda', 'primeiro quero saber o preço', 'a quarta']) assert.equal(opcaoFalada(t, 3), null, t);
+});
+
+test('número ou ordinal logo depois da lista de eventos escolhe o evento (não vira venda)', () => {
+  for (const resposta of ['2', 'o segundo']) {
+    const s = conversa(['quais eventos vocês têm?', resposta]);
+    assert.equal(s[1].estado, 'escolhendo_qtd', resposta);
+    assert.match(textos(s[1]), /Pagode do Rio Vermelho/);
+  }
+  assert.equal(conversa(['quais eventos vocês têm?', 'valeu', '2'])[2].estado, 'venda_coletando', 'a lista só vale para a resposta seguinte');
 });

@@ -6,7 +6,7 @@
   (Docker Desktop → Settings → Resources).
 - **Node.js 20 ou mais novo**, para `make build` e `make simular`.
 - Um **celular com um número só para o bot**, com WhatsApp (de preferência o Business) já ativado.
-- Uma **chave de API da Anthropic** (https://platform.claude.com/settings/keys). Ela só é usada para entender mensagens ambíguas, com o modelo mais barato (Haiku 5.5): centavos por milhares de mensagens.
+- Uma **chave de API da OpenAI** (https://platform.openai.com/api-keys) com **crédito** na conta (https://platform.openai.com/settings/organization/billing/overview; a API é paga à parte do ChatGPT). Ela entende mensagens ambíguas, escreve as respostas humanizadas e o texto da agenda; com o `gpt-6-luna` são centavos por milhares de mensagens.
 - O **número do dono (admin)**, que recebe os comprovantes e manda os comandos.
 
 ## 1. Configurar (2 min)
@@ -20,8 +20,8 @@ O comando cria o `.env` com senhas aleatórias. Abra o arquivo e preencha:
 | Variável | O que pôr |
 |---|---|
 | `ADMIN_NUMERO` | WhatsApp do dono com 55 + DDD, só números. Ex.: `5571999998888` |
-| `LLM_API_KEY` | Sua chave da Anthropic |
-| `LLM_MODEL` / `LLM_BASE_URL` | Já vêm prontos: `claude-haiku-5-5` e `https://api.anthropic.com` |
+| `OPENAI_API_KEY` | Sua chave da OpenAI |
+| `OPENAI_MODEL` | Já vem `gpt-6-luna`. `gpt-6.1-terra` escreve melhor e custa cerca de 10x mais |
 | `PAINEL_USUARIO` / `PAINEL_SENHA` | O login do painel (a senha já vem gerada; troque se quiser) |
 | `MANYCHAT_*` | Só se for usar o Instagram (ver `manychat/SETUP.md`) |
 
@@ -118,6 +118,18 @@ docker compose up -d --build painel
 
 No dia a dia: cole no evento o link da pasta que a produtora compartilhou (**Pasta do Google Drive**); o seletor abre direto nela. O login do Google vale por cerca de 1 hora e é pedido de novo depois.
 
+## Conversa humanizada
+
+Em **Ajustes → Jeito de conversar**, a IA reescreve cada resposta do bot como uma atendente de Salvador (nome em **Nome da atendente**), lendo as últimas mensagens da conversa. O roteiro de venda continua o mesmo, e preços, totais, links e a chave Pix saem sempre exatamente do cadastro: se a IA mudar ou inventar um número, link ou opção, aquela parte sai com o texto padrão (**Textos do bot**). Se o cliente perguntar se é robô, ela diz que é a assistente virtual da BF e oferece alguém da equipe.
+
+- Custo medido: menos de US$ 0,0002 por resposta com `gpt-6-luna`, e 1 a 3 s a mais.
+- Desligada, o bot usa os textos padrão, como antes.
+- Para ver o tom com a IA de verdade (precisa de `OPENAI_API_KEY` válida):
+
+```bash
+make simular F=humano
+```
+
 ## Comandos do admin (pelo WhatsApp, para o número do bot)
 
 `/pedidos` · `/aprovar 12` · `/recusar 12 valor diferente` · `/pausar 71999998888` · `/retomar 71999998888` · `/eventos` · `/ajuda`
@@ -146,6 +158,6 @@ O `make import` regera os workflows e reimporta no n8n.
 ## Problemas comuns
 
 - **O bot não responde:** veja se o painel mostra **WhatsApp conectado** e **Webhook ligado ao n8n**. Confira também se `make import` rodou e se o bot não está pausado para todos (Ajustes).
-- **Responde "Não entendi" para tudo:** a `LLM_API_KEY` está errada ou sem crédito. Depois de corrigir, rode `make import`.
+- **Responde "Não entendi" para tudo ou com texto sem graça:** a `OPENAI_API_KEY` está errada ou sem crédito. Depois de corrigir, rode `make up` e `make import`.
 - **Parou de responder um cliente:** alguém respondeu pelo celular do bot e o chat ficou pausado (12 h por padrão). Devolva em **Conversas → Devolver ao bot** ou com `/retomar <tel>`.
 - **Erros:** o admin recebe um alerta curto no WhatsApp. O detalhe fica em n8n → Executions.

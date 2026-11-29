@@ -5,13 +5,15 @@ import { render, varsEvento, textoBot } from './templates.js';
 // Linhas da agenda vencidas agora e ainda não enviadas hoje. Linha ligada a evento desligado ou que
 // já passou não sai (senão o grupo recebe anúncio de evento que o dono já tirou do ar). A trava real é o
 // UNIQUE(agenda_id, data) de envios_agenda: o INSERT reivindica antes de enviar.
-// Janela de 15 min: se o n8n ficou fora do ar, não despeja a manhã inteira de uma vez.
-export function sqlAgendaVencida(tz = 'America/Bahia') {
-  return `with agora as (select (now() at time zone '${tz}') as t),
+// Janela de 15 min: se o n8n ficou fora do ar, não despeja a manhã inteira de uma vez. Compara data + hora:
+// só com a hora, a janela quebrava na virada do dia (00:00–00:14 saía atrasado ou não saía).
+// `relogio` é a hora local em SQL; só o simulador troca, para testar a meia-noite.
+export function sqlAgendaVencida(tz = 'America/Bahia', relogio = `now() at time zone '${tz}'`) {
+  return `with agora as (select (${relogio}) as t),
 vencidas as (
   select a.id from app.agenda a left join app.eventos e on e.id = a.evento_id, agora
   where a.ativo and (a.evento_id is null or (e.ativo and e.data_evento > now())) and extract(dow from agora.t)::int = any(a.dias_semana)
-    and a.horario <= agora.t::time and a.horario > (agora.t - interval '15 minutes')::time
+    and agora.t::date + a.horario <= agora.t and agora.t::date + a.horario > agora.t - interval '15 minutes'
 ),
 reivindicadas as (
   insert into app.envios_agenda (agenda_id, data)

@@ -4,7 +4,8 @@
 // respostaLLM = objeto cru da API (ou {} se a chamada falhou).
 
 import { textoBot, varsEvento, listaEventos, formatarPreco, ticketeira, setoresAVenda, loteAtual, nomeLote, promosAtivas, descontoPara, totalPedido } from './templates.js';
-import { atalhos, intencaoGlobal, opcaoMenu, extrairQuantidade, acharEvento, normalizar, pedidoLLM, lerRespostaLLM } from './extrator.js';
+import { atalhos, intencaoGlobal, opcaoMenu, opcaoFalada, extrairQuantidade, acharEvento, normalizar, pedidoLLM, lerRespostaLLM } from './extrator.js';
+import { ATENDENTE_PADRAO } from './redacao.js';
 import { validarEmail, formatarCpf, mascararCpf, extrairDados } from './cpf.js';
 
 export const MAX_QTD = 10;
@@ -40,7 +41,10 @@ function executar(ctx, respostaLLM) {
   const mensagens = [];
   const admin = [];
   const efeitos = {};
-  const msg = (chave, vars = {}) => mensagens.push({ tipo: 'texto', texto: textoBot(textos, chave, vars) });
+  const atendente = String(cfg.atendente_nome ?? '').trim() || ATENDENTE_PADRAO;
+  const msg = (chave, vars = {}) => mensagens.push({ tipo: 'texto', texto: textoBot(textos, chave, { atendente, ...vars }) });
+  // Mensagem que sai exatamente assim, mesmo com a conversa humanizada (fixa = rótulo para a IA).
+  const fixa = (texto, rotulo) => mensagens.push({ tipo: 'texto', texto, fixa: rotulo });
   const fim = () => ({ mensagens, acoes: admin.length ? [{ tipo: 'avisar_admin', mensagens: admin }] : [], estado, contexto: c, pausado_ate, efeitos });
 
   // Bot desligado ou chat pausado: só registra.
@@ -83,6 +87,7 @@ function executar(ctx, respostaLLM) {
   const listar = () => {
     if (!eventos.length) return humanoSemEventos();
     msg('lista_eventos', { lista_eventos: listaEventos(eventos) });
+    if (estado === 'inicio') c.listou = true; // a próxima resposta pode escolher um da lista
   };
   // Não sabe responder: passa para humano, com o texto de "sem eventos" no lugar de "chamando_humano".
   const humanoSemEventos = () => {
@@ -117,9 +122,17 @@ function executar(ctx, respostaLLM) {
     return lerRespostaLLM(respostaLLM, eventos);
   };
   // Intenções que valem nos estados de texto livre. true = tratou.
+  // Pergunta se é robô: resposta honesta e fixa (a IA não reescreve), oferecendo uma pessoa.
+  const souAssistente = () => {
+    fixa(textoBot(textos, 'sou_assistente', { atendente }), 'aviso de que é a assistente virtual');
+    if (estado !== 'inicio') reperguntar();
+  };
   const tratarIntencao = (e) => {
     switch (e.intencao) {
       case 'cancelar': cancelar(); return true;
+      case 'pergunta_robo': souAssistente(); return true;
+      case 'agradecimento': msg('de_nada'); if (estado !== 'inicio') reperguntar(); return true;
+      case 'saudacao': if (estado === 'inicio') return false; reperguntar(); return true; // "oi" no meio do pedido não é erro
       case 'humano': case 'duvida_outra': humano(); return true;
       case 'listar_eventos': listar(); if (estado !== 'inicio') reperguntar(); return true;
       case 'duvida_evento': duvida(e.evento_id); if (estado !== 'inicio') reperguntar(); return true;
@@ -219,9 +232,14 @@ function executar(ctx, respostaLLM) {
   if (g === 'cancelar') { cancelar(); return fim(); }
   if (g === 'humano') { humano(); return fim(); }
   if (g === 'listar_eventos') { listar(); if (estado !== 'inicio') reperguntar(); return fim(); }
+  if (g === 'pergunta_robo') { souAssistente(); return fim(); }
 
   switch (estado) {
     case 'inicio': {
+      // Logo depois da lista, "2" ou "o segundo" é o evento da lista (e não o atalho "vender").
+      const daLista = c.listou ? eventos[(opcaoMenu(t) ?? opcaoFalada(t, eventos.length)) - 1] : null;
+      delete c.listou;
+      if (daLista) { c.falhas = 0; iniciarCompra(daLista.id); break; }
       const op = opcaoMenu(t);
       if (op === 1) iniciarCompra();
       else if (op === 2) iniciarVenda();
@@ -237,7 +255,7 @@ function executar(ctx, respostaLLM) {
       break;
     }
     case 'escolhendo_evento': {
-      const op = opcaoMenu(t);
+      const op = opcaoMenu(t) ?? opcaoFalada(t, eventos.length);
       let e = op ? eventos[op - 1] : acharEvento(t, eventos);
       if (!e) {
         const x = extrair();
@@ -251,7 +269,7 @@ function executar(ctx, respostaLLM) {
       const e = evento(c.evento_id);
       if (!e) { iniciarCompra(); break; }
       const s = setoresAVenda(e, agora);
-      const op = opcaoMenu(t);
+      const op = opcaoMenu(t) ?? opcaoFalada(t, s.length);
       const n = normalizar(t);
       const x = op ? s[op - 1] : s.find((z) => n.includes(normalizar(z.nome)));
       if (x) { c.falhas = 0; escolherSetor(x); iniciarCompra(e.id); break; }
@@ -280,13 +298,13 @@ function executar(ctx, respostaLLM) {
         estado = 'aguardando_comprovante';
         c.falhas = 0;
         msg('resumo_pix', vPedido());
-        mensagens.push({ tipo: 'texto', texto: String(cfg.pix_chave ?? '') });
+        fixa(String(cfg.pix_chave ?? ''), 'chave Pix');
         // No Instagram quem pede o comprovante é a coleta de imagem do ManyChat, aberta logo depois
         // desta resposta: assim a primeira foto do cliente já é capturada (sem mandar duas vezes).
         msg(ctx.canal === 'instagram' ? 'pix_titular' : 'pix_instrucao', { pix_titular: cfg.pix_titular ?? '', pix_banco: cfg.pix_banco ?? '' });
       } else if (op === 1 || /\b(link|cartao|credito|site)\b/.test(n)) {
         msg('enviar_link');
-        mensagens.push({ tipo: 'texto', texto: e.link_compra });
+        fixa(e.link_compra, 'link de compra');
         msg('link_fim');
         estado = 'inicio';
         c = {};
@@ -326,9 +344,12 @@ function executar(ctx, respostaLLM) {
       if (Object.keys(up).length) efeitos.atualizarPedido = { id: c.pedido_id, ...up };
       break;
     }
-    case 'aguardando_validacao':
-      msg('ainda_validando', vPedido());
+    case 'aguardando_validacao': {
+      const a = atalhos(t, eventos);
+      if (a?.intencao === 'agradecimento') msg('de_nada');
+      else msg('ainda_validando', vPedido());
       break;
+    }
     case 'venda_coletando': {
       const v = (c.venda ??= { etapa: 'evento' });
       if (v.etapa === 'evento') {

@@ -73,8 +73,10 @@ export function descreverFalha(chamada, resp) {
   return `${oque} para ${para}: ${porque}`;
 }
 
-export function atrasoDigitando(texto) {
-  return Math.min(4000, Math.max(1000, 1000 + String(texto ?? '').length * 25));
+// "Digitando…" proporcional ao tamanho, como alguém no celular: ~1 s + 30 ms por letra, até 6 s,
+// com até 0,7 s de variação para não ficar com ritmo de máquina.
+export function atrasoDigitando(texto, aleatorio = Math.random) {
+  return Math.round(Math.min(6000, 1000 + String(texto ?? '').length * 30) + aleatorio() * 700);
 }
 
 // Corpo do External Request do ManyChat (ver manychat/SETUP.md). Aceita o corpo montado

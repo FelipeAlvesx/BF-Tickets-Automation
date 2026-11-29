@@ -5,7 +5,7 @@ PSQL := $(DC) exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USE
 .PHONY: env up down logs build import test backup restore psql instancia grupos grupo simular tunel ps nocodb
 
 env: ## cria o .env com senhas aleatórias (não sobrescreve)
-	@test -f .env && echo ".env já existe" || (node -e 'const c=require("crypto"),fs=require("fs");fs.writeFileSync(".env",fs.readFileSync(".env.example","utf8").replace(/troque-me/g,()=>c.randomBytes(18).toString("base64url")))' && echo ".env criado: preencha ADMIN_NUMERO e LLM_API_KEY")
+	@test -f .env && echo ".env já existe" || (node -e 'const c=require("crypto"),fs=require("fs");fs.writeFileSync(".env",fs.readFileSync(".env.example","utf8").replace(/troque-me/g,()=>c.randomBytes(18).toString("base64url")))' && echo ".env criado: preencha ADMIN_NUMERO e OPENAI_API_KEY")
 
 up: ## sobe tudo e espera os healthchecks
 	@test -f .env || $(MAKE) env
@@ -44,7 +44,7 @@ grupo: ## make grupo JID=1203...@g.us
 nocodb: ## conecta o schema app no NocoDB (base "BF Tickets")
 	scripts/nocodb-setup.sh
 
-simular: ## percorre os fluxos com payloads falsos (F=pix|link|admin|tudo)
+simular: ## percorre os fluxos com payloads falsos (F=pix|link|admin|tudo; F=humano conversa com a IA)
 	scripts/simular.sh $(or $(F),tudo)
 
 tunel: ## túnel público (dev) para o webhook do ManyChat

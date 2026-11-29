@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Simula conversas no WhatsApp contra o n8n real, com uma Evolution falsa no lugar da real.
-# Uso: scripts/simular.sh [pix|link|admin|instagram|agenda|tudo]. No fim, o n8n volta a apontar para a Evolution real.
+# Uso: scripts/simular.sh [pix|link|admin|instagram|agenda|tudo|humano]. No fim, o n8n volta a apontar para a Evolution real.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 set -a; . ./.env; set +a

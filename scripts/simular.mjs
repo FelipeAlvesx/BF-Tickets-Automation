@@ -1,6 +1,7 @@
 // Percorre os fluxos do bot com payloads falsos da Evolution (ver scripts/simular.sh).
 // Os fluxos de compra usam o primeiro evento ativo (funciona com 1 ou vários). Precisa de ao menos 1 evento ativo.
-// Uso: node scripts/simular.mjs [pix|link|admin|instagram|agenda|falha|pula|tudo]
+// Uso: node scripts/simular.mjs [pix|link|admin|instagram|agenda|falha|pula|tudo|humano]
+// Os fluxos conferem textos, então rodam com a conversa humanizada desligada; `humano` liga e conversa com a IA de verdade.
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 
@@ -16,6 +17,7 @@ const ADMIN = sql("select valor from app.config where chave='admin_numero'");
 const novoEvento = (ativo = true) => sql(`insert into app.eventos (nome, data_evento, link_compra, preco, ativo)
   values ('SIM Evento', now() + interval '10 days', 'https://bftickets.exemplo/sim', 150, ${ativo}) returning id`).split('\n')[0];
 const log = async () => (await fetch(`${MOCK}/_log`)).json();
+const recusadas = async () => (await (await fetch(`${MOCK}/_falhas`)).json()).falhas;
 
 function payload(numero, message, { fromMe = false, id = `SIM${seq++}` } = {}) {
   if (numero !== ADMIN) criados.add(numero);
@@ -50,7 +52,7 @@ async function fluxoPix() {
   const c = `55719${String(seq).slice(-8)}`;
   console.log(`\n▶ Fluxo Pix completo (${c})`);
   let r = await manda(c, txt('oi'));
-  assert.match(doCliente(r, c), /Como posso ajudar/);
+  assert.match(doCliente(r, c), /BF Tickets/);
   r = await manda(c, txt('1'));
   // Com 1 evento ativo o bot pula a escolha do evento; com vários, escolhe o primeiro.
   if (/Pra qual evento/.test(doCliente(r, c))) r = await manda(c, txt('1'));
@@ -128,6 +130,8 @@ async function agenda() {
   sql(`update app.config set valor='${GRUPO}' where chave='grupo_jid'`);
   const id = sql(`insert into app.agenda (horario, texto, evento_id, enviar_grupo, lembrete_story)
     values (date_trunc('minute', now() at time zone 'America/Bahia' + interval '1 minute')::time, 'SIMULACAO {nome} {preco} {link}', ${ev}, true, true) returning id`).split('\n')[0];
+  const limpar = () => sql(`delete from app.agenda where id=${id}; delete from app.eventos where id=${ev}; update app.config set valor='${grupoAntes}' where chave='grupo_jid'`);
+  process.on('exit', limpar); // interrompido no meio: o grupo verdadeiro volta mesmo assim
   try {
     let grupo = [];
     for (let i = 0; i < 40 && !grupo.length; i++) { await espera(5000); grupo = (await log()).filter((m) => m.number === GRUPO && m.text.includes('SIMULACAO')); }
@@ -145,7 +149,7 @@ async function agenda() {
     const atraso = sql(`select extract(epoch from (enviado_em - date_trunc('minute', enviado_em)))::int from app.envios_agenda where agenda_id=${id}`);
     console.log(`    reivindicada ${atraso}s depois do minuto; o envio sai após o jitter de 1–60 s`);
   } finally {
-    sql(`delete from app.agenda where id=${id}; delete from app.eventos where id=${ev}; update app.config set valor='${grupoAntes}' where chave='grupo_jid'`);
+    limpar();
   }
 }
 
@@ -170,6 +174,8 @@ async function instagram() {
     return { json, estado };
   };
   let r = await passo({ texto: 'quero 2 ingressos pro pagode' });
+  if (r.estado === 'escolhendo_evento') r = await passo({ texto: '1' }); // sem evento "pagode" cadastrado
+  if (r.estado === 'escolhendo_setor') r = await passo({ texto: '1' });
   assert.equal(r.estado, 'escolhendo_pagamento');
   r = await passo({ texto: 'pix' });
   assert.equal(r.estado, 'aguardando_comprovante');
@@ -196,19 +202,26 @@ async function instagram() {
 // Imagem fora do ar: a legenda e o link do story ainda chegam, e o admin recebe o alerta.
 async function agendaImagemFalha() {
   console.log('\n▶ Agenda com imagem que falha (story só com legenda + link, mais alerta)');
+  const antes = (await log()).length; // o link do teste anterior é igual: só vale o que chegar daqui em diante
+  const falhasAntes = await recusadas();
   const ev = novoEvento();
   const id = sql(`insert into app.agenda (horario, texto, evento_id, imagem_url, enviar_grupo, lembrete_story)
     values (date_trunc('minute', now() at time zone 'America/Bahia' + interval '1 minute')::time, 'SIMFALHA {nome} {link}', ${ev}, 'https://exemplo.invalid/falha.jpg', false, true) returning id`).split('\n')[0];
+  const limpar = () => sql(`delete from app.agenda where id=${id}; delete from app.eventos where id=${ev}`);
+  process.on('exit', limpar);
   try {
     let msgs = [];
-    for (let i = 0; i < 40; i++) { await espera(5000); msgs = (await log()).filter((m) => m.number === ADMIN && /SIMFALHA|falharam|^https:\/\/bftickets/.test(m.text)); if (msgs.length >= 3) break; }
+    for (let i = 0; i < 40; i++) { await espera(5000); msgs = (await log()).slice(antes).filter((m) => m.number === ADMIN && /SIMFALHA|não saíram|^https:\/\/bftickets/.test(m.text)); if (msgs.length >= 3 && msgs.some((m) => /não saíram/.test(m.text))) break; }
     const txt = msgs.map((m) => m.text).join('\n');
     assert.match(txt, /SIMFALHA SIM Evento/, 'legenda chegou');
     assert.ok(msgs.some((m) => m.text === 'https://bftickets.exemplo/sim'), 'link isolado chegou');
-    assert.match(txt, /falharam/, 'admin recebeu o alerta');
+    assert.match(txt, /não saíram/, 'admin recebeu o alerta');
+    assert.equal((await recusadas()) - falhasAntes, 3, 'a imagem é tentada 3 vezes');
+    assert.equal(msgs.filter((m) => m.text.startsWith('SIMFALHA')).length, 1, 'a nova tentativa não repete a legenda');
+    assert.equal(msgs.filter((m) => m.text === 'https://bftickets.exemplo/sim').length, 1, 'nem o link');
     console.log(`    📣 ${msgs.length} mensagens ao admin: legenda, link e alerta de falha`);
   } finally {
-    sql(`delete from app.agenda where id=${id}; delete from app.eventos where id=${ev}`);
+    limpar();
   }
 }
 
@@ -227,12 +240,42 @@ async function agendaPula() {
   assert.equal(enviados.length, 1, `só 1 linha (evento ativo) deve sair, saíram: ${enviados.length}`);
   assert.ok(enviados[0].includes('SIM SIM on'), 'a do evento ativo');
   console.log('    ok: evento ativo sai; desligado e encerrado ficam de fora');
+  // Virada do dia: a linha das 00:00 tem que sair no primeiro minuto.
+  const virada = sql(`begin;
+    insert into app.agenda (horario, texto) values ('00:00', 'SIM meia-noite');
+    ${sqlAgendaVencida('America/Bahia', "timestamp '2030-01-01 00:00:30'").replace(/;\s*$/, '')};
+    rollback;`);
+  assert.match(virada, /SIM meia-noite/, 'linha das 00:00 sai logo depois da meia-noite');
+  console.log('    ok: linha da meia-noite sai na hora');
+}
+
+// Conversa em linguagem natural com a IA redigindo (precisa de OPENAI_API_KEY válida). Mostra a transcrição
+// para conferir o tom e confere o que não pode mudar: chave Pix sozinha e igual, total certo, resposta honesta.
+async function conversaHumana() {
+  const c = `55719${String(seq).slice(-8)}`;
+  const t0 = Date.now();
+  console.log(`\n▶ Conversa humanizada (${c})`);
+  const pix = sql("select valor from app.config where chave='pix_chave'");
+  for (const fala of ['boa noite', 'queria ingresso, quais eventos vcs tem?', 'o primeiro', 'vip', 'eu e minha namorada, 2', 'pix']) {
+    const r = await manda(c, txt(fala));
+    if (fala === 'pix') assert.ok(r.some((m) => m.number === c && m.text === pix), 'chave Pix sozinha e igual ao cadastro');
+  }
+  let r = await manda(c, txt('vc é um robô?'));
+  assert.match(doCliente(r, c), /assistente virtual/, 'responde que é a assistente virtual');
+  r = await manda(c, txt('cancelar'));
+  const historico = sql(`select direcao || ': ' || replace(texto, E'\n', ' ⏎ ') from app.historico where contato_id='${c}' order by id`);
+  console.log(`\n— transcrição (${((Date.now() - t0) / 1000).toFixed(0)} s, com o debounce do simulador) —\n${historico}`);
 }
 
 const alvo = process.argv[2] ?? 'tudo';
 assert.ok(ADMIN, 'admin_numero vazio em app.config');
 await fetch(`${MOCK}/_log`, { method: 'DELETE' });
+const humanizarAntes = sql("select valor from app.config where chave='humanizar'");
+sql(`update app.config set valor='${alvo === 'humano' ? 'true' : 'false'}' where chave='humanizar'`);
+// Ctrl+C e kill também passam pelo 'exit', que devolve o banco ao estado de antes.
+for (const sinal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sinal, () => process.exit(130));
 process.on('exit', () => {
+  if (humanizarAntes) sql(`update app.config set valor='${humanizarAntes}' where chave='humanizar'`);
   if (!criados.size) return;
   const ids = [...criados].map((c) => `'${c}'`).join(',');
   sql(`delete from app.pedidos where contato_id in (${ids}); delete from app.conversas where contato_id in (${ids});
@@ -248,4 +291,5 @@ if (alvo === 'instagram' || alvo === 'tudo') await instagram();
 if (alvo === 'agenda' || alvo === 'tudo') await agenda();
 if (alvo === 'falha' || alvo === 'tudo') await agendaImagemFalha();
 if (alvo === 'pula' || alvo === 'tudo') await agendaPula();
+if (alvo === 'humano') await conversaHumana();
 console.log('\n✅ simulação ok');
