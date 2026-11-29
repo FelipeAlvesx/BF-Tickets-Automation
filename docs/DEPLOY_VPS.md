@@ -60,6 +60,9 @@ painel.seudominio.com.br {
   reverse_proxy 127.0.0.1:5195
 }
 n8n.seudominio.com.br {
+  # Entrada do WhatsApp: só a Evolution chama, pela rede interna do Docker. De fora, não existe.
+  @entrada path /webhook/evolution* /webhook-test/evolution*
+  respond @entrada 404
   reverse_proxy 127.0.0.1:5679
 }
 nocodb.seudominio.com.br {
@@ -70,6 +73,8 @@ nocodb.seudominio.com.br {
 ```bash
 sudo systemctl reload caddy
 ```
+
+O bloqueio de `/webhook/evolution` é obrigatório: esse endereço não pede senha, e aberto na internet deixaria qualquer um forjar mensagens, inclusive comandos do admin.
 
 O painel tem Basic Auth, o n8n tem login de dono e o NocoDB tem login de admin. Use senhas fortes (o `make env` já gera).
 
