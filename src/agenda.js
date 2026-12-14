@@ -27,7 +27,7 @@ from reivindicadas r join app.agenda a on a.id=r.agenda_id left join app.eventos
 }
 
 // Imagem enviada pelo painel fica em /img/<id>.jpg; a Evolution busca pela rede interna do compose.
-const PAINEL_INTERNO = 'http://painel:8080';
+const PAINEL_INTERNO = 'http://painel.interno:8080';
 
 // Monta as mensagens de uma linha: {grupo: [...] | null, story: [...] | null}.
 // Texto que fica vazio depois de trocar as variáveis não sai (a Evolution recusa texto vazio com 400).

@@ -1,4 +1,5 @@
-// API + arquivos do painel (uma porta, Node puro + pg). Tudo atrás de Basic Auth, menos /saude.
+// API + arquivos do painel (uma porta, Node puro + pg). Tudo atrás de Basic Auth, menos /saude, /img/
+// e /meta/instagram (webhook da Meta, protegido pela assinatura do app).
 // Lê o Postgres direto; aprovar/recusar passa pelo n8n (05-admin) para avisar o cliente com o mesmo texto do bot.
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -6,9 +7,11 @@ import { extname, join, normalize } from 'node:path';
 import pg from 'pg';
 import { tabela, sqlInserir, sqlAtualizar, sqlApagar, autorizado } from './crud.mjs';
 import { pedidoLegenda, lerLegenda } from './legenda.mjs';
+import { assinaturaValida, desafio, eventosInstagram } from './meta.mjs';
 // Mesmas regras de preço/lote/promo do bot (src/ da raiz; na imagem fica em /src).
 import { render, varsEvento, precoTexto, loteAtual, nomeLote, promosAtivas, TEXTOS_PADRAO } from '../../src/templates.js';
 import { TEXTOS_ANTERIORES } from '../../src/textos_anteriores.js';
+import { chaveIdInstagram } from '../../src/canais.js';
 
 const E = process.env;
 const INST = E.EVOLUTION_INSTANCE;
@@ -78,13 +81,18 @@ async function conectar() {
 async function enviarManual(canal, contato, texto) {
   if (canal === 'whatsapp') await evo('POST', `/message/sendText/${INST}`, { number: contato, text: texto });
   else {
-    if (!E.MANYCHAT_API_KEY) throw erro(400, 'Falta MANYCHAT_API_KEY no .env para responder no Instagram.');
-    const r = await fetch('https://api.manychat.com/fb/sending/sendContent', {
-      method: 'POST', headers: { Authorization: `Bearer ${E.MANYCHAT_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ subscriber_id: Number(contato), data: { version: 'v2', content: { type: 'instagram', messages: [{ type: 'text', text: texto }] } } }),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (!r.ok || j.status === 'error') throw erro(502, j.message || 'O ManyChat recusou (fora da janela de 24 h?).');
+    // Instagram pela API oficial (o ManyChat saiu). O id do contato é o do Instagram (IGSID).
+    if (!E.IG_ACCESS_TOKEN || !E.IG_USER_ID) throw erro(400, 'Falta IG_ACCESS_TOKEN/IG_USER_ID no .env para responder no Instagram.');
+    const r = await fetch(`${E.GRAPH_URL}/${E.IG_USER_ID}/messages`, {
+      method: 'POST', headers: { Authorization: `Bearer ${E.IG_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ recipient: { id: contato }, message: { text: texto.slice(0, 1000) } }), signal: AbortSignal.timeout(15000),
+    }).catch(() => null);
+    const j = r ? await r.json().catch(() => ({})) : {};
+    if (!r?.ok || !j.message_id) {
+      const fora = j.error?.error_subcode === 2534022;
+      throw erro(502, fora ? 'Passou de 24 h da última mensagem do cliente: responda pelo app do Instagram.' : `O Instagram recusou: ${j.error?.message ?? 'sem resposta'}`);
+    }
+    await q('insert into app.mensagens_enviadas (id) values ($1) on conflict do nothing', [chaveIdInstagram(j.message_id)]);
   }
   // A Evolution não devolve o que a API envia como fromMe: o painel mesmo registra e pausa o bot.
   await q(`with h as (insert into app.historico (canal, contato_id, direcao, texto) values ($1, $2, 'humano', $3))
@@ -112,7 +120,7 @@ async function comandoAdmin(texto) {
 
 // ── imagens da agenda ──
 // Ficam no Postgres (já está no backup) e saem em /img/<uuid>.jpg sem login: a Evolution busca pela rede
-// interna (http://painel:8080) e o id não é adivinhável. A arte vai para um grupo, não é dado sensível.
+// interna (http://painel.interno:8080) e o id não é adivinhável. A arte vai para um grupo, não é dado sensível.
 const IMG = /^\/img\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jpg$/;
 
 async function servirImagem(id, res) {
@@ -192,7 +200,7 @@ async function divulgar(b) {
   const texto = await textoFinal(b);
   const u = String(b.imagem_url ?? '');
   // A Evolution busca a arte do painel pela rede interna, como no 01-agenda.
-  const media = IMG.test(u) ? `http://painel:8080${u}` : /^https:\/\//.test(u) ? u : null;
+  const media = IMG.test(u) ? `http://painel.interno:8080${u}` : /^https:\/\//.test(u) ? u : null;
   if (media) await evo('POST', `/message/sendMedia/${INST}`, { number: grupo, mediatype: 'image', mimetype: 'image/jpeg', media, caption: texto });
   else await evo('POST', `/message/sendText/${INST}`, { number: grupo, text: texto });
   return { ok: true };
@@ -315,6 +323,10 @@ const rotas = [
       links: { n8n: E.LINK_N8N, nocodb: E.LINK_NOCODB },
       webhook_manychat: tunel ? `https://${tunel}/webhook/manychat` : `${base}webhook/manychat`,
       tunel: !!tunel,
+      instagram: {
+        webhook: E.LINK_PAINEL ? `${E.LINK_PAINEL.replace(/\/$/, '')}/meta/instagram` : 'https://painel.192-102-141-32.sslip.io/meta/instagram',
+        configurado: !!(E.IG_ACCESS_TOKEN && E.IG_APP_SECRET && E.IG_USER_ID && E.IG_VERIFY_TOKEN),
+      },
     };
   }],
 ];
@@ -343,9 +355,59 @@ async function lerCorpo(req) {
   try { return JSON.parse(s); } catch { throw erro(400, 'JSON inválido.'); }
 }
 
+// ── Instagram oficial: a Meta chama aqui (sem Basic Auth; quem protege é a assinatura) ──
+async function lerBruto(req) {
+  const partes = [];
+  let n = 0;
+  for await (const c of req) { n += c.length; if (n > 1e6) throw erro(413, 'Corpo grande demais.'); partes.push(c); }
+  return Buffer.concat(partes);
+}
+const nomesIg = new Map(); // id -> "Nome (@usuario)", guardado por 1 dia
+async function nomeInstagram(id) {
+  const c = nomesIg.get(id);
+  if (c && c.ate > Date.now()) return c.nome;
+  try {
+    const r = await fetch(`${E.GRAPH_URL}/${id}?fields=name,username`, { headers: { Authorization: `Bearer ${E.IG_ACCESS_TOKEN}` }, signal: AbortSignal.timeout(3000) });
+    const j = await r.json();
+    const nome = j.username ? (j.name ? `${j.name} (@${j.username})` : `@${j.username}`) : (j.name || null);
+    if (nomesIg.size > 5000) nomesIg.clear();
+    nomesIg.set(id, { nome, ate: Date.now() + 864e5 });
+    return nome;
+  } catch { return null; }
+}
+async function webhookMeta(req, url, res) {
+  if (req.method === 'GET') {
+    const c = desafio(url.searchParams, E.IG_VERIFY_TOKEN);
+    return c === null ? res.writeHead(403).end() : res.writeHead(200, { 'Content-Type': 'text/plain' }).end(c);
+  }
+  if (req.method !== 'POST') return res.writeHead(405).end();
+  let cru;
+  try { cru = await lerBruto(req); } catch { return res.writeHead(413).end(); }
+  if (!assinaturaValida(cru, req.headers['x-hub-signature-256'], E.IG_APP_SECRET)) {
+    console.error('meta/instagram: assinatura inválida (IG_APP_SECRET errado ou chamada falsa)');
+    return res.writeHead(403).end();
+  }
+  res.writeHead(200).end('EVENT_RECEIVED'); // a Meta quer resposta rápida; o resto segue em segundo plano
+  let corpo;
+  try { corpo = JSON.parse(cru.toString('utf8')); } catch { return; }
+  for (const ev of eventosInstagram(corpo)) {
+    // Nome para a aba Conversas (o webhook só traz o número do contato). Sem nome, segue assim mesmo.
+    const quem = ev.message?.is_echo ? null : ev.sender?.id;
+    if (quem && E.IG_ACCESS_TOKEN) ev._nome = await nomeInstagram(quem);
+    try {
+      const r = await fetch(`${E.N8N_URL}/webhook/instagram-meta`, {
+        method: 'POST', headers: { 'x-painel-token': E.PAINEL_TOKEN, 'Content-Type': 'application/json' },
+        body: JSON.stringify(ev), signal: AbortSignal.timeout(10000),
+      });
+      if (!r.ok) console.error('meta/instagram: n8n respondeu', r.status);
+    } catch (e) { console.error('meta/instagram: n8n fora do ar', e.message); }
+  }
+}
+
 export const servidor = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/saude') return res.writeHead(200).end('ok');
+  if (url.pathname === '/meta/instagram') return webhookMeta(req, url, res);
   const img = req.method === 'GET' && url.pathname.match(IMG);
   if (img) return servirImagem(img[1], res);
   if (!autorizado(req.headers.authorization, E.PAINEL_USUARIO, E.PAINEL_SENHA)) {

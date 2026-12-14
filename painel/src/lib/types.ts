@@ -39,4 +39,5 @@ export interface Oferta { id: number; canal: Canal; contato_id: string; evento_t
 export interface Sistema {
   servicos: Record<'banco' | 'evolution' | 'n8n' | 'nocodb', boolean>
   links: { n8n: string; nocodb: string }; webhook_manychat: string; tunel: boolean
+  instagram?: { webhook: string; configurado: boolean }
 }

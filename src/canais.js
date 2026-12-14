@@ -1,4 +1,4 @@
-// Adaptadores: Evolution (WhatsApp) e ManyChat (Instagram) <-> formato do core.
+// Adaptadores: Evolution (WhatsApp), Instagram (API oficial da Meta) e ManyChat (antigo) <-> formato do core.
 // Mensagem do core: {tipo:'texto', texto} | {tipo:'imagem'|'documento', url?|base64?, texto?, mimetype?, fileName?}
 
 // Celular BR: o WhatsApp às vezes entrega 5571 + 8 dígitos (sem o 9 extra) e a gente guarda com 9.
@@ -109,6 +109,75 @@ export function respostaManychat(mensagens, estado) {
     content.actions.push({ action: 'unset_field_value', field_name: 'comprovante_url' }); // já foi lido; não reenviar
   }
   return { version: 'v2', content };
+}
+
+// ── Instagram pela API oficial da Meta (substitui o ManyChat) ──
+// O painel confere a assinatura da Meta e repassa ao n8n UM evento `messaging` por vez:
+// {sender:{id}, recipient:{id}, timestamp, message?:{mid, text, attachments, is_echo, is_deleted}, postback?:{mid, title}}.
+// Devolve {id, contato_id, nome, texto, midia, fromMe} ou null (ignorar). is_echo = a própria conta enviou
+// (pelo robô, que grava o mid em mensagens_enviadas, ou por alguém no app do Instagram = handoff).
+export function normalizarInstagram(ev, igId) {
+  if (!ev?.sender?.id || !ev?.recipient?.id) return null;
+  const m = ev.message;
+  const fromMe = !!m?.is_echo;
+  const contato = String(fromMe ? ev.recipient.id : ev.sender.id);
+  if (igId && contato === String(igId)) return null;
+  if (ev.postback) {
+    const texto = String(ev.postback.title ?? ev.postback.payload ?? '').trim();
+    return texto ? { id: ev.postback.mid ?? `pb:${contato}:${ev.timestamp}`, contato_id: contato, nome: ev._nome ?? null, texto, midia: null, fromMe: false } : null;
+  }
+  if (!m?.mid || m.is_deleted || m.is_unsupported) return null;
+  const texto = String(m.quick_reply?.payload && !m.text ? m.quick_reply.payload : m.text ?? '').trim();
+  let midia = null;
+  for (const a of m.attachments ?? []) {
+    const url = a?.payload?.url;
+    if (a.type === 'image' && url) { midia = { tipo: 'imagem', url, mimetype: 'image/jpeg', ref: url }; break; }
+    if (a.type === 'file' && url) { midia = { tipo: 'documento', url, mimetype: /\.pdf(\?|$)/i.test(url) ? 'application/pdf' : '', fileName: 'arquivo', ref: url }; break; }
+    if (['audio', 'video'].includes(a.type)) midia = { tipo: a.type };
+  }
+  if (!texto && !midia) return null; // curtida, figurinha, post compartilhado sem texto...
+  // _nome: o painel busca "Nome (@usuario)" na Meta antes de repassar (o webhook só traz o número).
+  return { id: chaveIdInstagram(m.mid), contato_id: contato, nome: fromMe ? null : ev._nome ?? null, texto, midia, fromMe };
+}
+
+// A Meta dá ids diferentes para a mesma mensagem: o envio devolve "new_ig_dm_item:...", o eco chega como
+// "ig_dm_item:..." (base64 com um "A" a mais depois de cada "Z"). O número final é o mesmo: vira a chave.
+export function chaveIdInstagram(id) {
+  const s = String(id ?? '');
+  for (const v of [s.replace(/ZA/g, 'Z'), s]) {
+    const m = Buffer.from(v, 'base64').toString('latin1').match(/IGMessageID:\d+:\d+:(\d{10,})/);
+    if (m) return `ig:${m[1]}`;
+  }
+  return s;
+}
+
+// Mensagens do core -> corpos do POST /{ig-id}/messages. O Instagram aceita até 1000 caracteres por texto.
+export function chamadasInstagram(contato, mensagens) {
+  const para = { id: String(contato) };
+  const textos = (t) => {
+    const s = String(t ?? '').trim();
+    const partes = [];
+    for (let i = 0; i < s.length; i += 1000) partes.push(s.slice(i, i + 1000));
+    return partes.map((text) => ({ recipient: para, message: { text } }));
+  };
+  return (mensagens ?? []).flatMap((m) => {
+    if (m.tipo === 'imagem' && /^https?:\/\//.test(m.url ?? '')) {
+      return [{ recipient: para, message: { attachment: { type: 'image', payload: { url: m.url } } } }, ...textos(m.texto)];
+    }
+    return textos(m.texto); // documento/base64 não vão pelo Instagram: só o texto que acompanha
+  });
+}
+
+// Explica em português um envio que a Meta recusou (vira o alerta ao admin).
+export function descreverFalhaInstagram(chamada, resp) {
+  const oque = chamada?.message?.attachment ? 'imagem' : 'texto';
+  const e = resp?.error ?? {};
+  const m = String(e.message ?? resp?.message ?? 'sem id na resposta');
+  let porque = m.slice(0, 160);
+  if (e.error_subcode === 2534022 || /outside of allowed window|fora da janela/i.test(m)) porque = 'passou de 24 h da última mensagem do cliente: responda pelo app do Instagram';
+  else if (e.code === 190) porque = 'o token do Instagram venceu ou foi revogado (gerar outro no app da Meta)';
+  else if (/timeout|ECONNREFUSED|ECONNRESET|socket hang up/i.test(m)) porque = 'a Meta não respondeu a tempo';
+  return `${oque} no Instagram para ${chamada?.recipient?.id ?? '?'}: ${porque}`;
 }
 
 // Corpo do sendContent da API do ManyChat (aviso de /aprovar e /recusar no Instagram).

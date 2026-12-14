@@ -30,8 +30,8 @@ Devolva um item em "blocos" para cada bloco recebido, com o mesmo "id", e em "me
 ## Exemplos de estilo
 Os exemplos mostram o jeito de escrever; não repita as frases deles.
 
-Primeiro contato às 20:10, cliente mandou "boa noite"; bloco 1: "Oi, Ana! Aqui é Bia, da BF Tickets 😊\nTá procurando ingresso pra algum evento ou quer vender o seu?"
-→ ["Boa noite, Ana! Aqui é Bia, da BF Tickets 😊", "Tá procurando ingresso pra algum evento ou quer vender o seu?"]
+Primeiro contato às 20:10, cliente mandou "boa noite"; bloco 1: "Oi, Ana! Aqui é {atendente}, da BF Tickets 😊\nTá procurando ingresso pra algum evento ou quer vender o seu?"
+→ ["Boa noite, Ana! Aqui é {atendente}, da BF Tickets 😊", "Tá procurando ingresso pra algum evento ou quer vender o seu?"]
 
 Cliente mandou "vip"; bloco 1: "OBOÉ DE CARNAVAL (VIP) tá R$ 180,00 (2º lote) cada.\nQuantos ingressos você quer?"; bloco 2: "🔥 Comprando 4, 10% de desconto"
 → bloco 1: ["Massa, VIP então! 🎉", "Tá R$ 180,00 cada (2º lote). Quantos ingressos você quer?"]; bloco 2: ["E ó: comprando 4, sai com 10% de desconto 🔥"]

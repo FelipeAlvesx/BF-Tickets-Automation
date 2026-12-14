@@ -17,12 +17,13 @@ process.stdout.write(JSON.stringify([
   h("bfManychat000001", "BF ManyChat API", "Authorization", "Bearer " + (e.MANYCHAT_API_KEY || "sem-chave")),
   h("bfManychatHook01", "BF ManyChat webhook", "x-bf-token", e.MANYCHAT_WEBHOOK_TOKEN),
   h("bfPainelToken001", "BF Painel token", "x-painel-token", e.PAINEL_TOKEN),
+  h("bfInstagramMeta1", "BF Instagram (Meta)", "Authorization", "Bearer " + (e.IG_ACCESS_TOKEN || "sem-chave")),
 ]));' | docker compose exec -T n8n sh -c 'cat > /tmp/creds.json && n8n import:credentials --input=/tmp/creds.json; s=$?; rm -f /tmp/creds.json; exit $s'
 
 docker compose exec -T n8n n8n import:workflow --separate --input=/import/workflows
 
 # O import despublica; publica de novo (sub-workflows primeiro).
-for id in bf99erros0000001 bf06enviar000001 bf04core00000001 bf05admin0000001 bf02whatsapp0001 bf03instagram001 bf01agenda000001; do
+for id in bf99erros0000001 bf06enviar000001 bf08enviarig0001 bf04core00000001 bf05admin0000001 bf02whatsapp0001 bf03instagram001 bf07instagram002 bf01agenda000001; do
   docker compose exec -T n8n n8n publish:workflow --id="$id" >/dev/null 2>&1 && echo "publicado $id" || echo "aviso: $id não publicado (sub-workflow sem gatilho próprio é normal)"
 done
 

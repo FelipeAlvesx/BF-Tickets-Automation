@@ -50,10 +50,12 @@ const CRED = {
   manychat: { httpHeaderAuth: { id: 'bfManychat000001', name: 'BF ManyChat API' } },
   mcHook: { httpHeaderAuth: { id: 'bfManychatHook01', name: 'BF ManyChat webhook' } },
   painel: { httpHeaderAuth: { id: 'bfPainelToken001', name: 'BF Painel token' } },
+  ig: { httpHeaderAuth: { id: 'bfInstagramMeta1', name: 'BF Instagram (Meta)' } },
 };
 export const W = {
   agenda: 'bf01agenda000001', whatsapp: 'bf02whatsapp0001', instagram: 'bf03instagram001',
   core: 'bf04core00000001', admin: 'bf05admin0000001', enviar: 'bf06enviar000001', erros: 'bf99erros0000001',
+  instagramMeta: 'bf07instagram002', enviarIg: 'bf08enviarig0001',
 };
 
 function workflow(id, name, nodes, ligacoes, { erro = true } = {}) {
@@ -161,8 +163,8 @@ if (p.precisaLLM) {
 // Conversa humanizada: a IA reescreve as falas (src/redacao.js). Com a IA fora do ar, nem tenta.
 const redigir = !iaFora && deveRedigir(p.ctx, r.mensagens)
   ? pedidoRedacao({ ctx: p.ctx, mensagens: r.mensagens, prompt: PROMPT_REDATOR, modelo: $env.OPENAI_MODEL }) : null;
-// O ManyChat (Instagram) espera a resposta na hora: a redação tem menos tempo lá.
-return [{ json: { r, ctx: p.ctx, redigir, humanizar: !!redigir, timeout: p.ctx.canal === 'instagram' ? 4000 : 8000 } }];`),
+// O ManyChat esperava a resposta na hora; o Instagram oficial e o WhatsApp não: mesmo tempo para os dois.
+return [{ json: { r, ctx: p.ctx, redigir, humanizar: !!redigir, timeout: 8000 } }];`),
   { name: 'Humanizar?', type: 'n8n-nodes-base.if', typeVersion: 2.2, parameters: {
     conditions: { options: { caseSensitive: true, leftValue: '', typeValidation: 'loose', version: 2 }, combinator: 'and',
       conditions: [{ id: uuid('cond-humanizar'), leftValue: '={{ $json.humanizar }}', rightValue: '', operator: { type: 'boolean', operation: 'true', singleValue: true } }] },
@@ -271,6 +273,92 @@ return [{ json: respostaManychat(r.mensagens, r.estado) }];`),
   responder('Responder', '={{ JSON.stringify($json) }}'),
 ], [['ManyChat', 'Normalizar'], ['Normalizar', 'Core'], ['Core', 'Resposta v2'], ['Resposta v2', 'Responder']]);
 
+// ── Instagram pela API oficial da Meta ──
+// A Meta chama o painel (/meta/instagram), que confere a assinatura e repassa aqui um evento por vez.
+const GRAPH_MSG = '={{ $env.GRAPH_URL }}/{{ $env.IG_USER_ID }}/messages';
+
+const enviarIg = workflow(W.enviarIg, '08 · Enviar Instagram', [
+  gatilho(),
+  code('Montar chamadas', ['canais'], `
+const out = [];
+for (const { json } of $input.all()) {
+  if (!json.contato) continue;
+  for (const c of chamadasInstagram(String(json.contato), json.mensagens)) out.push({ json: c });
+}
+return out;`),
+  // Mesmo esquema do 06: uma por vez, falha não derruba as seguintes, alerta só no fim.
+  { name: 'Uma por vez', type: 'n8n-nodes-base.splitInBatches', typeVersion: 3, parameters: { batchSize: 1, options: {} } },
+  http('Meta', GRAPH_MSG, '={{ JSON.stringify($json) }}', 'ig', { onError: 'continueRegularOutput', retryOnFail: true, maxTries: 3, waitBetweenTries: 5000 }, { timeout: 30000 }),
+  code('Ids enviados', ['sql', 'canais'], `
+const chamadas = $('Montar chamadas').all().map((i) => i.json);
+const itens = $input.all().map((i) => i.json);
+const ids = itens.map((j) => j?.message_id).filter(Boolean).map(chaveIdInstagram);
+const falhas = itens.map((j, i) => (j?.message_id ? null : descreverFalhaInstagram(chamadas[i], j))).filter(Boolean);
+return [{ json: { falhas: falhas.length, motivo: falhas.join(' | '), sql: ids.length ? \`insert into app.mensagens_enviadas (id) values \${ids.map((i) => \`(\${lit(i)})\`).join(', ')} on conflict do nothing\` : 'select 1' } }];`),
+  pg('Gravar ids', '={{ $json.sql }}', { alwaysOutputData: true }),
+  code('Conferir falhas', [], `
+const f = $('Ids enviados').first().json;
+if (f.falhas) throw new Error(\`\${f.falhas} envio(s) no Instagram não saíram (já tentei 3 vezes): \${f.motivo.slice(0, 400)}\`);
+return [];`),
+], [['Entrada', 'Montar chamadas'], ['Montar chamadas', 'Uma por vez'], ['Uma por vez', 'Meta', 1], ['Meta', 'Uma por vez'], ['Uma por vez', 'Ids enviados', 0], ['Ids enviados', 'Gravar ids'], ['Gravar ids', 'Conferir falhas']], { erro: false });
+
+const instagramMeta = workflow(W.instagramMeta, '07 · Entrada Instagram (Meta)', [
+  webhook('Do painel', 'instagram-meta', { auth: 'painel' }),
+  code('Normalizar', ['canais', 'sql'], `
+const m = normalizarInstagram($input.first().json.body, $env.IG_USER_ID);
+if (!m) return [];
+const c = lit(m.contato_id);
+const deb = m.fromMe ? '' : \`,
+d as (insert into app.debounce (canal, contato_id, nome, texto, midia)
+  select 'instagram', \${c}, \${lit(m.nome)}, \${lit(m.texto)}, \${lit(m.midia)} from novo returning id)\`;
+const sql = \`with novo as (insert into app.mensagens_processadas (id) values (\${lit(m.id)}) on conflict do nothing returning id),
+cfg as (select coalesce((select valor from app.config where chave='pausa_humano_horas'), '12') as horas)\${deb}
+select exists(select 1 from novo) as novo, cfg.horas\${m.fromMe ? '' : ', (select id from d) as debounce_id'} from cfg\`;
+return [{ json: { ...m, sql } }];`),
+  pg('Registrar'),
+  code('Rotear', ['sql'], `
+const m = $('Normalizar').first().json;
+const d = $input.first().json;
+if (!d.novo) return []; // a Meta repete o webhook
+const c = lit(m.contato_id);
+if (m.fromMe) {
+  // Eco: ou é o próprio robô (mid gravado pelo 08) ou alguém respondeu pelo app do Instagram (handoff).
+  // A Meta manda o eco antes do 08 gravar o mid: espera um pouco antes de conferir.
+  const sql = \`with h as (insert into app.historico (canal, contato_id, direcao, texto)
+  select 'instagram', \${c}, 'humano', \${lit(m.texto || '[mídia]')} where not exists (select 1 from app.mensagens_enviadas where id = \${lit(m.id)}))
+insert into app.conversas (canal, contato_id, estado, pausado_ate)
+select 'instagram', \${c}, 'humano', now() + make_interval(hours => \${Number(d.horas) || 12})
+where not exists (select 1 from app.mensagens_enviadas where id = \${lit(m.id)})
+on conflict (canal, contato_id) do update set estado = 'humano', pausado_ate = excluded.pausado_ate, atualizado_em = now()\`;
+  return [{ json: { saida: 0, sql } }];
+}
+if (!d.debounce_id) return [];
+const sql_juntar = \`with del as (delete from app.debounce where canal = 'instagram' and contato_id = \${c}
+  and (select max(id) from app.debounce where canal = 'instagram' and contato_id = \${c}) = \${Number(d.debounce_id)} returning *)
+select count(*)::int as n, string_agg(nullif(texto, ''), E'\\\\n' order by id) as texto,
+  (array_agg(midia order by id desc) filter (where midia is not null))[1] as midia, max(nome) as nome from del\`;
+return [{ json: { saida: 1, contato_id: m.contato_id, sql_juntar } }];`),
+  rota('Rota', 2),
+  espera('Esperar eco', 20),
+  pg('Pausar chat'),
+  espera('Debounce', '={{ Math.max(1, Number($env.DEBOUNCE_SEGUNDOS || 6)) }}'),
+  pg('Juntar', '={{ $json.sql_juntar }}'),
+  code('Para o core', [], `
+const j = $input.first().json;
+if (!j.n) return []; // chegou mensagem mais nova: aquela execução responde
+return [{ json: { canal: 'instagram', contato_id: $('Rotear').first().json.contato_id, nome: j.nome, texto: j.texto ?? '', midia: j.midia ?? null } }];`),
+  executar('Core', W.core),
+  code('Para enviar', [], `
+const r = $input.first().json;
+if (!r.mensagens?.length) return []; // bot pausado ou nada a dizer
+return [{ json: { contato: $('Para o core').first().json.contato_id, mensagens: r.mensagens } }];`),
+  executar('Enviar', W.enviarIg),
+], [
+  ['Do painel', 'Normalizar'], ['Normalizar', 'Registrar'], ['Registrar', 'Rotear'], ['Rotear', 'Rota'],
+  ['Rota', 'Esperar eco', 0], ['Esperar eco', 'Pausar chat'], ['Rota', 'Debounce', 1],
+  ['Debounce', 'Juntar'], ['Juntar', 'Para o core'], ['Para o core', 'Core'], ['Core', 'Para enviar'], ['Para enviar', 'Enviar'],
+]);
+
 const admin = workflow(W.admin, '05 · Comandos do admin', [
   gatilho('Do WhatsApp'),
   webhook('Do painel', 'painel-admin', { auth: 'painel', responseNode: true }),
@@ -287,24 +375,20 @@ const rows = $input.all().map((i) => i.json);
 const res = formatarResposta(p.c, rows);
 const out = [];
 if (res.cliente?.canal === 'whatsapp') out.push({ json: { saida: 0, numero: res.cliente.contato_id, mensagens: res.cliente.mensagens } });
-if (res.cliente?.canal === 'instagram') out.push({ json: { saida: 2, body: sendContentManychat(res.cliente.contato_id, res.cliente.mensagens) } });
+if (res.cliente?.canal === 'instagram') out.push({ json: { saida: 2, contato: res.cliente.contato_id, mensagens: res.cliente.mensagens } });
 if (p.origem === 'whatsapp') out.push({ json: { saida: 0, numero: p.admin, mensagens: [{ tipo: 'texto', texto: res.admin }] } });
 else out.push({ json: { saida: 1, resposta: { ok: !p.c.erro, texto: res.admin } } });
 return out;`),
   rota('Destino', 3),
   executar('Enviar', W.enviar),
-  // A ordem v1 roda os ramos pela posição no canvas: a resposta ao painel fica antes do ManyChat,
+  // A ordem v1 roda os ramos pela posição no canvas: a resposta ao painel fica antes do Instagram,
   // senão um erro no aviso ao cliente deixa o painel sem resposta.
   responder('Resposta ao painel', '={{ JSON.stringify($json.resposta) }}'),
-  http('ManyChat sendContent', 'https://api.manychat.com/fb/sending/sendContent', '={{ JSON.stringify($json.body) }}', 'manychat', { onError: 'continueRegularOutput' }),
-  // Sem API key, fora da janela de 24 h etc.: o cliente não foi avisado. Vira erro → alerta ao admin no WhatsApp.
-  code('Conferir ManyChat', [], `
-const r = $input.first().json;
-if (r.error || r.status === 'error') throw new Error('Cliente do Instagram NÃO foi avisado, avise por lá: ' + String(r.error?.message ?? r.message ?? r.error).slice(0, 150));
-return [];`),
+  // Fora da janela de 24 h, token vencido etc.: o 08 levanta erro → alerta ao admin no WhatsApp.
+  executar('Enviar Instagram', W.enviarIg),
 ], [
   ['Do WhatsApp', 'Interpretar'], ['Do painel', 'Interpretar'], ['Interpretar', 'Executar'], ['Executar', 'Responder'], ['Responder', 'Destino'],
-  ['Destino', 'Enviar', 0], ['Destino', 'Resposta ao painel', 1], ['Destino', 'ManyChat sendContent', 2], ['ManyChat sendContent', 'Conferir ManyChat'],
+  ['Destino', 'Enviar', 0], ['Destino', 'Resposta ao painel', 1], ['Destino', 'Enviar Instagram', 2],
 ]);
 
 const agenda = workflow(W.agenda, '01 · Agenda do grupo + lembrete de story', [
@@ -340,6 +424,7 @@ return admin ? [{ json: { numero: admin, mensagens: [{ tipo: 'texto', texto: $('
 const arquivos = {
   '01-agenda.json': agenda, '02-entrada-whatsapp.json': whatsapp, '03-entrada-instagram.json': instagram,
   '04-core.json': core, '05-admin.json': admin, '06-enviar.json': enviar, '99-erros.json': erros,
+  '07-entrada-instagram-meta.json': instagramMeta, '08-enviar-instagram.json': enviarIg,
 };
 mkdirSync(join(RAIZ, 'n8n/workflows'), { recursive: true });
 for (const [nome, wf] of Object.entries(arquivos)) writeFileSync(join(RAIZ, 'n8n/workflows', nome), JSON.stringify(wf, null, 2) + '\n');

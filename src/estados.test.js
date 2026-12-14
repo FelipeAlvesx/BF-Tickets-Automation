@@ -77,11 +77,11 @@ test('dados aos poucos: cobra só o que falta; Instagram pede telefone', () => {
   assert.equal(s[9].efeitos.atualizarPedido.telefone, '71999998888');
 });
 
-test('Pix no Instagram: o pedido do comprovante fica com a coleta do ManyChat', () => {
+test('Pix no Instagram (API oficial): o robô pede o comprovante, igual ao WhatsApp', () => {
   const s = conversa(['oi', '1', '1', '2', 'pix'].map((texto) => ({ canal: 'instagram', texto })));
   assert.equal(s[4].estado, 'aguardando_comprovante');
   assert.equal(s[4].mensagens.length, 3);
-  assert.equal(s[4].mensagens[2].texto, 'Tá no nome de BF Tickets (Nubank).');
+  assert.equal(s[4].mensagens[2].texto, 'Tá no nome de BF Tickets (Nubank).\nAssim que pagar, me manda o comprovante por aqui (foto ou print) 😉');
 });
 
 test('fluxo link termina e volta ao início', () => {

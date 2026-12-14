@@ -15,7 +15,7 @@ export const TEXTOS_PADRAO = {
   link_fim: 'Qualquer dúvida é só chamar 😉',
   resumo_pix: 'Fechou! Seu pedido:\n🎟 {evento}\n🔢 {quantidade} ingresso(s)\n💰 Total: {total}\n\nA chave Pix vai aqui embaixo 👇',
   pix_instrucao: 'Tá no nome de {pix_titular} ({pix_banco}).\nAssim que pagar, me manda o comprovante por aqui (foto ou print) 😉',
-  // Instagram: o pedido do comprovante é a pergunta da coleta de imagem do ManyChat (manychat/SETUP.md).
+  // Era o texto do Instagram no tempo do ManyChat; fica para não sumir do painel quem editou.
   pix_titular: 'Tá no nome de {pix_titular} ({pix_banco}).',
   lembrar_comprovante: 'Tô aguardando o comprovante do Pix (foto ou print) pra seguir com seu pedido 😉',
   // {item_telefone} só aparece no Instagram (no WhatsApp o número já é o do cliente).

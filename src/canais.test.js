@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { variantesNumero, normalizarEvolution, chamadasEvolution, normalizarManychat, respostaManychat, sendContentManychat, descreverFalha } from './canais.js';
+import { variantesNumero, normalizarEvolution, chamadasEvolution, normalizarManychat, respostaManychat, sendContentManychat, descreverFalha, normalizarInstagram, chamadasInstagram, descreverFalhaInstagram, chaveIdInstagram } from './canais.js';
 
 const fx = (n) => JSON.parse(readFileSync(new URL(`../tests/fixtures/${n}.json`, import.meta.url)));
 
@@ -45,6 +45,46 @@ test('ManyChat: entrada, comprovante e resposta v2', () => {
   assert.deepEqual([full.contato_id, full.nome, full.texto, full.midia.tipo], ['77', 'Bia', 'oi', 'imagem']);
   assert.equal(respostaManychat(Array(15).fill({ tipo: 'texto', texto: 'x' })).content.messages.length, 10);
   assert.deepEqual(sendContentManychat('42', [{ tipo: 'texto', texto: 'ok' }]), { subscriber_id: 42, data: { version: 'v2', content: { type: 'instagram', messages: [{ type: 'text', text: 'ok' }] } } });
+});
+
+test('Instagram oficial: texto, imagem, eco, postback e o que ignorar', () => {
+  const IG = '17841447107767414';
+  const ev = (message, extra = {}) => ({ sender: { id: '901' }, recipient: { id: IG }, timestamp: 1, message, ...extra });
+  assert.deepEqual(normalizarInstagram(ev({ mid: 'm1', text: ' quero 2 ' }), IG), { id: 'm1', contato_id: '901', nome: null, texto: 'quero 2', midia: null, fromMe: false });
+  const img = normalizarInstagram(ev({ mid: 'm2', attachments: [{ type: 'image', payload: { url: 'https://lookaside.fbsbx.com/ig/x.jpg' } }] }), IG);
+  assert.deepEqual([img.texto, img.midia.tipo, img.midia.url], ['', 'imagem', 'https://lookaside.fbsbx.com/ig/x.jpg']);
+  const eco = normalizarInstagram({ sender: { id: IG }, recipient: { id: '901' }, timestamp: 2, message: { mid: 'm3', text: 'oi', is_echo: true } }, IG);
+  assert.deepEqual([eco.fromMe, eco.contato_id], [true, '901']);
+  assert.equal(normalizarInstagram(ev({ mid: 'm4', text: 'x', is_deleted: true }), IG), null);
+  assert.equal(normalizarInstagram(ev({ mid: 'm5', attachments: [{ type: 'share', payload: { url: 'https://p' } }] }), IG), null);
+  assert.equal(normalizarInstagram(ev(undefined, { read: { mid: 'm1' } }), IG), null);
+  assert.equal(normalizarInstagram(ev({ mid: 'm6', attachments: [{ type: 'audio', payload: { url: 'https://a' } }] }), IG).midia.tipo, 'audio');
+  assert.equal(normalizarInstagram(ev(undefined, { postback: { mid: 'p1', title: 'Comprar' } }), IG).texto, 'Comprar');
+  assert.equal(normalizarInstagram({}, IG), null);
+  assert.equal(normalizarInstagram(ev({ mid: 'm7', text: 'oi' }, { _nome: 'Bia Lima (@bialima)' }), IG).nome, 'Bia Lima (@bialima)');
+});
+
+test('Instagram oficial: id do envio e id do eco viram a mesma chave', () => {
+  // Mesmo formato dos ids reais de 14/12/2026: resposta do POST /messages ("new_") e eco do webhook.
+  const b64 = (s) => Buffer.from(s).toString('base64');
+  const meio = 'item:1:IGMessageID:17841447107767414:340282366841710301244260312976930587032:33154061577074424177573261396148224';
+  assert.equal(chaveIdInstagram(b64('new_ig_dm_' + meio)), 'ig:33154061577074424177573261396148224');
+  assert.equal(chaveIdInstagram(b64('ig_dm_' + meio)), chaveIdInstagram(b64('new_ig_dm_' + meio)));
+  assert.equal(chaveIdInstagram('3EB05A0962C6160DDCA189'), '3EB05A0962C6160DDCA189', 'id do WhatsApp fica igual');
+});
+
+test('Instagram oficial: chamadas e alerta legível', () => {
+  const c = chamadasInstagram('901', [{ tipo: 'texto', texto: 'a' }, { tipo: 'imagem', url: 'https://i/x.jpg', texto: 'arte' }, { tipo: 'documento', base64: 'JVB', texto: 'pdf' }]);
+  assert.deepEqual(c, [
+    { recipient: { id: '901' }, message: { text: 'a' } },
+    { recipient: { id: '901' }, message: { attachment: { type: 'image', payload: { url: 'https://i/x.jpg' } } } },
+    { recipient: { id: '901' }, message: { text: 'arte' } },
+    { recipient: { id: '901' }, message: { text: 'pdf' } },
+  ]);
+  assert.equal(chamadasInstagram('1', [{ tipo: 'texto', texto: 'x'.repeat(2500) }]).length, 3, 'corta em 1000 caracteres');
+  assert.equal(chamadasInstagram('1', [{ tipo: 'texto', texto: '  ' }]).length, 0);
+  assert.match(descreverFalhaInstagram(c[0], { error: { message: 'x', code: 10, error_subcode: 2534022 } }), /^texto no Instagram para 901: passou de 24 h/);
+  assert.match(descreverFalhaInstagram(c[1], { error: { message: 'Invalid OAuth', code: 190 } }), /^imagem no Instagram para 901: o token/);
 });
 
 test('número BR: com e sem o 9 extra são o mesmo contato', () => {

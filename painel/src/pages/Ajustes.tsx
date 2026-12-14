@@ -65,12 +65,12 @@ export default function Ajustes() {
         </form>
       </Bloco>
 
-      <Bloco titulo="Instagram (ManyChat)" texto="Cole esta URL no External Request do fluxo do ManyChat (passo a passo em manychat/SETUP.md).">
+      <Bloco titulo="Instagram (API oficial da Meta)" texto="O direct do @bf.tickets chega direto no robô, sem ManyChat. Esta é a URL de callback cadastrada no app &quot;bf zap&quot; da Meta (Casos de uso → API do Instagram → Configurar webhooks).">
         <div className="panel flex items-center gap-3 p-4">
-          <code className="min-w-0 flex-1 truncate text-sm">{sis?.webhook_manychat ?? '…'}</code>
-          <button className="btn-quiet btn-sm" onClick={() => { navigator.clipboard.writeText(sis?.webhook_manychat ?? ''); toast('URL copiada') }}><Copy className="size-4" />Copiar</button>
+          <code className="min-w-0 flex-1 truncate text-sm">{sis?.instagram?.webhook ?? '…'}</code>
+          <button className="btn-quiet btn-sm" onClick={() => { navigator.clipboard.writeText(sis?.instagram?.webhook ?? ''); toast('URL copiada') }}><Copy className="size-4" />Copiar</button>
         </div>
-        {sis && !sis.tunel && sis.webhook_manychat.startsWith('http://localhost') && <p className="mt-2 text-sm text-amber">Localhost não é alcançável pelo ManyChat. Em teste, rode <code>make tunel</code>; na VPS, use o domínio com HTTPS.</p>}
+        {sis && !sis.instagram?.configurado && <p className="mt-2 text-sm text-amber">Falta token, chave secreta ou id do Instagram no .env do servidor: o Instagram não está respondendo.</p>}
       </Bloco>
 
       <Bloco titulo="Sistema" texto="Cada container do projeto. NocoDB é a planilha do banco; o n8n é onde estão os fluxos.">

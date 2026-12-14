@@ -299,9 +299,8 @@ function executar(ctx, respostaLLM) {
         c.falhas = 0;
         msg('resumo_pix', vPedido());
         fixa(String(cfg.pix_chave ?? ''), 'chave Pix');
-        // No Instagram quem pede o comprovante é a coleta de imagem do ManyChat, aberta logo depois
-        // desta resposta: assim a primeira foto do cliente já é capturada (sem mandar duas vezes).
-        msg(ctx.canal === 'instagram' ? 'pix_titular' : 'pix_instrucao', { pix_titular: cfg.pix_titular ?? '', pix_banco: cfg.pix_banco ?? '' });
+        // Instagram pela API oficial recebe a foto direto, como o WhatsApp: o pedido do comprovante é o mesmo.
+        msg('pix_instrucao', { pix_titular: cfg.pix_titular ?? '', pix_banco: cfg.pix_banco ?? '' });
       } else if (op === 1 || /\b(link|cartao|credito|site)\b/.test(n)) {
         msg('enviar_link');
         fixa(e.link_compra, 'link de compra');
