@@ -148,5 +148,5 @@ insert into agenda (horario, texto, evento_id, enviar_grupo, lembrete_story) val
   ('21:00', 'Boa noite! {nome} tá logo aí. {preco} — {link}', 1, true, false),
   ('22:30', 'Último aviso do dia: {nome} em {data}. {link}', 1, true, false);
 
--- Pix autom??tico (Mercado Pago): pagamentos j?? tratados
+-- Pix automático (Mercado Pago): pagamentos já tratados
 create table if not exists app.pix_recebidos (id text primary key, valor numeric(10,2) not null, recebido_em timestamptz, pedido_id integer references app.pedidos(id), criado_em timestamptz not null default now());
