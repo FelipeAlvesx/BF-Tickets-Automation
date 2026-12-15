@@ -32,7 +32,9 @@ function executar(ctx, respostaLLM) {
   const textos = ctx.textos ?? {};
   const conv = ctx.conversa ?? {};
   const t = String(ctx.texto ?? '').trim();
-  const midia = ctx.midia ?? null;
+  // Resposta a um story do Instagram: não é anexo; a primeira vez na conversa ganha o link do grupo.
+  const respostaStory = ctx.midia?.tipo === 'resposta_story';
+  const midia = respostaStory ? null : ctx.midia ?? null;
 
   let estado = conv.estado || 'inicio';
   if (ESTADOS_ANTIGOS.includes(estado)) estado = 'coletando_dados';
@@ -45,7 +47,15 @@ function executar(ctx, respostaLLM) {
   const msg = (chave, vars = {}) => mensagens.push({ tipo: 'texto', texto: textoBot(textos, chave, { atendente, ...vars }) });
   // Mensagem que sai exatamente assim, mesmo com a conversa humanizada (fixa = rótulo para a IA).
   const fixa = (texto, rotulo) => mensagens.push({ tipo: 'texto', texto, fixa: rotulo });
-  const fim = () => ({ mensagens, acoes: admin.length ? [{ tipo: 'avisar_admin', mensagens: admin }] : [], estado, contexto: c, pausado_ate, efeitos });
+  const linkGrupo = String(cfg.grupo_link ?? '').trim();
+  const mandarGrupo = () => {
+    if (!linkGrupo) return false;
+    msg('link_grupo', { link_grupo: linkGrupo });
+    c.grupo_em = agora.toISOString();
+    return true;
+  };
+  const fimStory = () => { if (respostaStory && mensagens.length && !c.grupo_em) mandarGrupo(); };
+  const fim = () => (fimStory(), { mensagens, acoes: admin.length ? [{ tipo: 'avisar_admin', mensagens: admin }] : [], estado, contexto: c, pausado_ate, efeitos });
 
   // Bot desligado ou chat pausado: só registra.
   if (String(cfg.bot_ligado) === 'false') return fim();
@@ -131,6 +141,7 @@ function executar(ctx, respostaLLM) {
     switch (e.intencao) {
       case 'cancelar': cancelar(); return true;
       case 'pergunta_robo': souAssistente(); return true;
+      case 'grupo': if (!mandarGrupo()) return false; if (estado !== 'inicio') reperguntar(); return true;
       case 'agradecimento': msg('de_nada'); if (estado !== 'inicio') reperguntar(); return true;
       case 'saudacao': if (estado === 'inicio') return false; reperguntar(); return true; // "oi" no meio do pedido não é erro
       case 'humano': case 'duvida_outra': humano(); return true;
@@ -233,6 +244,7 @@ function executar(ctx, respostaLLM) {
   if (g === 'humano') { humano(); return fim(); }
   if (g === 'listar_eventos') { listar(); if (estado !== 'inicio') reperguntar(); return fim(); }
   if (g === 'pergunta_robo') { souAssistente(); return fim(); }
+  if (g === 'grupo' && mandarGrupo()) { if (estado !== 'inicio') reperguntar(); return fim(); }
 
   switch (estado) {
     case 'inicio': {

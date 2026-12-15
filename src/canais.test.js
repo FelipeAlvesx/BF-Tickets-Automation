@@ -101,3 +101,10 @@ test('descreverFalha: alerta legível em vez de "[object Object]"', () => {
   assert.match(descreverFalha({ endpoint: 'sendText', body: { number: '1203@g.us' } }, { error: { message: 'timeout of 30000ms exceeded' } }), /^texto para o grupo: a Evolution não respondeu a tempo/);
   assert.match(descreverFalha(img, { error: { message: '500 - Input buffer contains unsupported image format' } }), /não consegui abrir a imagem https:\/\/x\/a\.png/);
 });
+
+test('resposta a story do Instagram vira midia resposta_story', () => {
+  const ev = { sender: { id: '55' }, recipient: { id: '99' }, timestamp: 1, message: { mid: 'm1', text: 'que festa!', reply_to: { story: { url: 'https://cdn.example/s.jpg', id: '7' } } } };
+  const n = normalizarInstagram(ev, '99');
+  assert.equal(n.texto, 'que festa!');
+  assert.deepEqual(n.midia, { tipo: 'resposta_story', url: 'https://cdn.example/s.jpg' });
+});

@@ -135,6 +135,7 @@ export function normalizarInstagram(ev, igId) {
     if (a.type === 'file' && url) { midia = { tipo: 'documento', url, mimetype: /\.pdf(\?|$)/i.test(url) ? 'application/pdf' : '', fileName: 'arquivo', ref: url }; break; }
     if (['audio', 'video'].includes(a.type)) midia = { tipo: a.type };
   }
+  if (!midia && m.reply_to?.story) midia = { tipo: 'resposta_story', url: m.reply_to.story.url ?? null };
   if (!texto && !midia) return null; // curtida, figurinha, post compartilhado sem texto...
   // _nome: o painel busca "Nome (@usuario)" na Meta antes de repassar (o webhook só traz o número).
   return { id: chaveIdInstagram(m.mid), contato_id: contato, nome: fromMe ? null : ev._nome ?? null, texto, midia, fromMe };

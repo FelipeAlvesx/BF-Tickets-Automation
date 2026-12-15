@@ -67,6 +67,8 @@ Pode mandar o número ou o nome.'),
   ('chamando_humano', 'Vou chamar alguém da equipe pra continuar com você, só um instante! 🙏'),
   ('cancelado', 'Beleza, cancelei. Se quiser recomeçar é só mandar um oi 😉'),
   ('midia_nao_suportada', 'Por aqui só consigo ler texto, foto ou PDF 🙈 Me manda por escrito?'),
+  ('link_grupo', 'Entra no nosso grupo do WhatsApp! É lá que a gente solta as festas e as promoções primeiro 👇
+{link_grupo}'),
   ('sou_assistente', 'Sou {atendente}, assistente virtual da BF Tickets 🤖 Te ajudo com ingressos por aqui, mas se preferir falar com alguém da equipe é só dizer!'),
   ('de_nada', 'Imagina! Qualquer coisa é só chamar 😉'),
   ('admin_comprovante', '🧾 Comprovante recebido — pedido #{pedido_id}

@@ -49,6 +49,12 @@ export default function Ajustes() {
           </Campo>
           <button className="btn-primary" disabled={!mudou(['atendente_nome']) || !(form.atendente_nome ?? '').trim()}>Salvar</button>
         </form>
+        <form className="mt-4 flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); salvarCampos(['grupo_link'], 'Link do grupo salvo') }}>
+          <Campo rotulo="Link do grupo do WhatsApp" dica="O robô manda esse link quando pedem o grupo e na primeira resposta a um story do Instagram. Vazio = não manda.">
+            <input className="field w-96" value={form.grupo_link ?? ''} onChange={e => setForm(f => ({ ...f, grupo_link: e.target.value }))} placeholder="https://chat.whatsapp.com/..." />
+          </Campo>
+          <button className="btn-primary" disabled={!mudou(['grupo_link'])}>Salvar</button>
+        </form>
       </Bloco>
 
       <Bloco titulo="Pix" texto="O que o bot manda quando o cliente escolhe pagar por Pix.">

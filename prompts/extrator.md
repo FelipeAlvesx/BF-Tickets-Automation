@@ -13,6 +13,7 @@ intencao, uma de:
 - saudacao: só cumprimento
 - agradecimento: só agradece ou confirma ("valeu", "obrigado", "beleza")
 - pergunta_robo: pergunta se está falando com robô, IA ou com uma pessoa
+- grupo: pede o link ou quer entrar no grupo do WhatsApp da BF
 - outro: nada disso
 
 Regras:

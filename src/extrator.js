@@ -1,7 +1,7 @@
 // Atalhos sem LLM (regex/keywords) e o contrato do LLM extrator.
 // O LLM só classifica/extrai; preço, link e textos vêm sempre do banco.
 
-export const INTENCOES = ['comprar', 'vender', 'duvida_evento', 'duvida_outra', 'humano', 'cancelar', 'listar_eventos', 'saudacao', 'agradecimento', 'pergunta_robo', 'outro'];
+export const INTENCOES = ['comprar', 'vender', 'duvida_evento', 'duvida_outra', 'humano', 'cancelar', 'listar_eventos', 'saudacao', 'agradecimento', 'pergunta_robo', 'grupo', 'outro'];
 
 export function normalizar(s) {
   return String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -56,6 +56,8 @@ export function acharEvento(texto, eventos) {
 const KW = {
   // "é robô?", "tô falando com uma pessoa?", "vc é uma IA?" (antes de "humano", que chama atendente)
   pergunta_robo: /\b(falando|conversando) com\s+(um |uma )?(robo|bot|chatbot|ia|inteligencia artificial|maquina|pessoa|humano|humana|gente de verdade|alguem de verdade)\b|\b(voce|vc|tu|ce)\s+(e|eh)\s+(um |uma )?(robo|bot|ia|humano|humana|pessoa|gente|real|maquina|de verdade)\b|\b(isso|aqui)\s+(e|eh)\s+(um |uma )?(robo|bot|ia|automatico)\b|^(e|eh)\s+(um |uma )?(robo|bot|chatbot|ia|humano|humana|pessoa|gente de verdade)\s*\??$/,
+  // "link do grupo", "quero entrar no grupo", "me add no grupo", "tem grupo?" (grupo de divulgação no WhatsApp)
+  grupo: /\b(link|convite|entrar|entra|entro|participar|add|adiciona|adicionar|coloca|bota)\b.{0,30}\bgrupo\b|\bgrupo\b.{0,25}\b(link|convite|whats|whatsapp|zap|wpp)\b|^(tem |qual (e |o )?)?(o )?grupo\s*\??$/,
   agradecimento: /^(muito\s+)?(obrigad[oa]|obg|brigad[oa]|valeu|vlw|agradecid[oa]|tmj|show|top|massa|perfeito|beleza|blz|ok|okay|certo|combinado|fechou)( (demais|mesmo|viu|ta|!))*[!.\s👍🙏😊❤️]*$/u,
   cancelar: /^(cancelar|cancela|recomecar|reiniciar|menu|sair|voltar ao inicio|comecar de novo)[.!]?$/,
   humano: /\b(atendente|humano|pessoa real|falar com (alguem|uma pessoa|voce)|suporte)\b/,
@@ -75,6 +77,7 @@ export function atalhos(texto, eventos = []) {
   const base = { evento_id: evento?.id ?? null, quantidade, confianca: 1 };
   if (KW.cancelar.test(t)) return { ...base, intencao: 'cancelar' };
   if (KW.pergunta_robo.test(t)) return { ...base, intencao: 'pergunta_robo' };
+  if (KW.grupo.test(t)) return { ...base, intencao: 'grupo' };
   if (KW.agradecimento.test(t)) return { ...base, intencao: 'agradecimento' };
   if (KW.humano.test(t)) return { ...base, intencao: 'humano' };
   if (KW.listar_eventos.test(t)) return { ...base, intencao: 'listar_eventos' };
@@ -92,6 +95,7 @@ export function intencaoGlobal(texto) {
   if (KW.pergunta_robo.test(t)) return 'pergunta_robo';
   if (KW.humano.test(t)) return 'humano';
   if (KW.listar_eventos.test(t)) return 'listar_eventos';
+  if (KW.grupo.test(t)) return 'grupo';
   return null;
 }
 

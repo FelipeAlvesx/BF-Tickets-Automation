@@ -284,3 +284,34 @@ test('número ou ordinal logo depois da lista de eventos escolhe o evento (não 
   }
   assert.equal(conversa(['quais eventos vocês têm?', 'valeu', '2'])[2].estado, 'venda_coletando', 'a lista só vale para a resposta seguinte');
 });
+
+test('link do grupo: pedido manda o link, resposta de story manda uma vez, sem link configurado não manda', () => {
+  const LINK = 'https://chat.whatsapp.com/TESTE123';
+  const cfg = { ...CONFIG, grupo_link: LINK };
+  const um = (entrada, conv = null, config = cfg) => {
+    const ctx = { canal: 'instagram', contato_id: '1', nome: 'Ana', agora: AGORA, eventos: EVENTOS, config, textos: {}, conversa: conv, ...entrada };
+    const r = processar(ctx);
+    return r.precisaLLM ? processar(ctx, respostaLLM({ intencao: 'saudacao', evento_id: null, quantidade: null, nome: null, cpf: null, email: null, confianca: 0.9 })) : r;
+  };
+  for (const t of ['me manda o link do grupo', 'quero entrar no grupo', 'tem grupo?', 'qual o grupo do zap?']) {
+    const r = um({ texto: t });
+    assert.ok(textos(r).includes(LINK), t);
+  }
+  // no meio do pedido: manda o link e repergunta
+  const s = conversa(['1', 'link do grupo']);
+  assert.ok(!textos(s[1]).includes(LINK)); // sem grupo_link no CONFIG padrão: não manda link
+  const r2 = um({ texto: 'link do grupo' }, { estado: 'escolhendo_evento', contexto: {}, atualizado_em: AGORA });
+  assert.ok(textos(r2).includes(LINK));
+  assert.equal(r2.estado, 'escolhendo_evento');
+  // resposta de story: boas-vindas + link; a segunda resposta não repete o link
+  const st = { midia: { tipo: 'resposta_story', url: null } };
+  const a = um({ texto: '🔥🔥', ...st });
+  assert.ok(textos(a).includes(LINK));
+  assert.equal(a.acoes.length, 0); // não vai pro admin como anexo
+  const b = um({ texto: 'que massa', ...st }, { estado: a.estado, contexto: a.contexto, atualizado_em: AGORA });
+  assert.ok(!textos(b).includes(LINK));
+  // sem link no config: story é atendido normal, sem link
+  const c = um({ texto: 'oi', ...st }, null, CONFIG);
+  assert.ok(c.mensagens.length > 0);
+  assert.ok(!/chat\.whatsapp/.test(textos(c)));
+});
