@@ -23,7 +23,7 @@ process.stdout.write(JSON.stringify([
 docker compose exec -T n8n n8n import:workflow --separate --input=/import/workflows
 
 # O import despublica; publica de novo (sub-workflows primeiro).
-for id in bf99erros0000001 bf06enviar000001 bf08enviarig0001 bf04core00000001 bf05admin0000001 bf02whatsapp0001 bf03instagram001 bf07instagram002 bf01agenda000001; do
+for id in bf99erros0000001 bf06enviar000001 bf08enviarig0001 bf04core00000001 bf05admin0000001 bf02whatsapp0001 bf03instagram001 bf07instagram002 bf01agenda000001 bf09pixmp0000001; do
   docker compose exec -T n8n n8n publish:workflow --id="$id" >/dev/null 2>&1 && echo "publicado $id" || echo "aviso: $id não publicado (sub-workflow sem gatilho próprio é normal)"
 done
 

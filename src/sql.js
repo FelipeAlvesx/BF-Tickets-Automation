@@ -67,5 +67,20 @@ export function sqlCarregar(canal, contatoId) {
   (select coalesce(jsonb_agg(to_jsonb(e) order by e.data_evento), '[]') from app.eventos e where e.ativo) as eventos,
   (select coalesce(jsonb_object_agg(chave, texto), '{}') from app.mensagens) as textos,
   (select coalesce(jsonb_object_agg(chave, valor), '{}') from app.config) as config,
+  (select coalesce(jsonb_agg(p.valor_total), '[]') from app.pedidos p where p.forma = 'pix' and p.status = 'aguardando_comprovante'
+    and p.criado_em > now() - interval '48 hours') as pix_pendentes,
   now() as agora`;
+}
+
+// Pix automático: pedidos esperando Pix, ids já tratados e o que precisa para montar as mensagens.
+export function sqlPixCarregar(ids) {
+  const lista = ids.length ? ids.map(lit).join(', ') : 'null';
+  return `select
+  (select coalesce(jsonb_agg(to_jsonb(p) || jsonb_build_object('pix_auto', exists(select 1 from app.conversas c where c.canal = p.canal
+      and c.contato_id = p.contato_id and c.contexto->>'pedido_id' = p.id::text and c.contexto->>'pix_auto' = 'true')) order by p.id), '[]')
+    from app.pedidos p where p.forma = 'pix' and p.status = 'aguardando_comprovante' and p.criado_em > now() - interval '48 hours') as pedidos,
+  (select coalesce(jsonb_agg(r.id), '[]') from app.pix_recebidos r where r.id in (${lista})) as vistos,
+  (select coalesce(jsonb_agg(to_jsonb(e)), '[]') from app.eventos e) as eventos,
+  (select coalesce(jsonb_object_agg(chave, texto), '{}') from app.mensagens) as textos,
+  (select coalesce(jsonb_object_agg(chave, valor), '{}') from app.config) as config`;
 }

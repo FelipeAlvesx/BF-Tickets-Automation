@@ -12,11 +12,11 @@ const CONFIG = { pix_chave: 'pix@bf.example', pix_titular: 'BF Tickets', pix_ban
 const AGORA = '2026-11-12T12:00:00.000Z';
 
 // Simula uma conversa: aplica cada mensagem no estado devolvido pela anterior.
-function conversa(entradas, { eventos = EVENTOS, llm } = {}) {
+function conversa(entradas, { eventos = EVENTOS, llm, config = CONFIG, extra = {} } = {}) {
   let conv = null;
   const saidas = [];
   for (const e of entradas) {
-    const ctx = { canal: 'whatsapp', contato_id: '5571999990000', nome: 'Ana Souza', agora: AGORA, eventos, config: CONFIG, textos: {}, conversa: conv, ...(typeof e === 'string' ? { texto: e } : e) };
+    const ctx = { canal: 'whatsapp', contato_id: '5571999990000', nome: 'Ana Souza', agora: AGORA, eventos, config, textos: {}, conversa: conv, ...extra, ...(typeof e === 'string' ? { texto: e } : e) };
     let r = processar(ctx);
     if (r.precisaLLM) r = processar(ctx, llm ? llm(ctx) : {});
     saidas.push(r);
@@ -26,6 +26,18 @@ function conversa(entradas, { eventos = EVENTOS, llm } = {}) {
 }
 const textos = (r) => r.mensagens.map((m) => m.texto).join('\n');
 const respostaLLM = (json) => ({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(json) } }] });
+
+test('Pix automático: chave do Mercado Pago e 1 centavo a menos se já tem pedido igual esperando', () => {
+  const config = { ...CONFIG, pix_auto: 'true', pix_auto_chave: 'mp@bf.example', pix_auto_titular: 'Guilherme', pix_auto_eventos: '1' };
+  const s = conversa(['1', '1', '2', 'pix', 'já paguei'], { config, extra: { pix_pendentes: ['300.00'] } });
+  assert.equal(s[3].efeitos.novoPedido.valor_total, 299.99);
+  assert.equal(s[3].mensagens[1].texto, 'mp@bf.example');
+  assert.match(textos(s[3]), /exatamente R\$ 299,99/);
+  assert.match(textos(s[4]), /assim que o Pix de R\$ 299,99 cair/);
+  // Festa fora da lista: segue o Pix de sempre
+  const o = conversa(['1', '2', '1', 'pix'], { config, extra: { pix_pendentes: [] } });
+  assert.equal(o[3].mensagens[1].texto, 'pix@bf.example');
+});
 
 test('fluxo Pix completo', () => {
   const s = conversa(['oi', '1', '1', '2', 'pix', { midia: { tipo: 'imagem', mimetype: 'image/jpeg', ref: 'wa:ABC' } }, 'Ana Maria Souza\n529.982.247-25\nana@exemplo.com', 'e aí?']);

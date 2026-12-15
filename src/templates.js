@@ -18,6 +18,11 @@ export const TEXTOS_PADRAO = {
   // Era o texto do Instagram no tempo do ManyChat; fica para não sumir do painel quem editou.
   pix_titular: 'Tá no nome de {pix_titular} ({pix_banco}).',
   lembrar_comprovante: 'Tô aguardando o comprovante do Pix (foto ou print) pra seguir com seu pedido 😉',
+  // Pix automático (Mercado Pago): o robô confirma sozinho quando o valor exato cai.
+  pix_instrucao_auto: 'Tá no nome de {pix_titular} ({pix_banco}).\n⚠️ Faz o Pix de exatamente {total_pix} que eu confirmo aqui sozinha assim que cair 😉',
+  lembrar_pix_auto: 'Tô de olho aqui: assim que o Pix de {total_pix} cair eu te aviso na hora 😉 Se já pagou e não confirmou em alguns minutos, me manda o comprovante.',
+  pix_valor_diferente: 'Opa, caiu um Pix de {valor} aqui, mas o seu pedido é de {total} 🤔\nConfere o valor, por favor? Se já pagou o valor certo, me manda o comprovante que a equipe confere rapidinho.',
+  pix_confirmado: 'Pix recebido, valeu! ✅\nPra emitir seu ingresso, me manda numa mensagem só:\n\n• Nome completo\n• CPF\n• E-mail da sua conta na {ticketeira}{item_telefone}\n\n⚠️ O ingresso chega pela {ticketeira}, então usa o mesmo e-mail da sua conta lá, tá?',
   // {item_telefone} só aparece no Instagram (no WhatsApp o número já é o do cliente).
   comprovante_recebido: 'Recebi o comprovante, valeu! ✅\nPra emitir seu ingresso, me manda numa mensagem só:\n\n• Nome completo\n• CPF\n• E-mail da sua conta na {ticketeira}{item_telefone}\n\n⚠️ O ingresso chega pela {ticketeira}, então usa o mesmo e-mail da sua conta lá, tá?',
   dados_faltando: 'Quase lá! Só falta: {faltando}.',
@@ -47,6 +52,9 @@ export const TEXTOS_PADRAO = {
   de_nada: 'Imagina! Qualquer coisa é só chamar 😉',
   // avisos ao admin
   admin_comprovante: '🧾 Comprovante recebido — pedido #{pedido_id}\n{canal} · {contato}\n{quantidade}x {evento} = {total}\n\nAinda faltam os dados do cliente. O aviso pra aprovar chega em seguida.',
+  admin_pix_confirmado: '💸 Pix confirmado sozinho (Mercado Pago) — pedido #{pedido_id}\n{canal} · {contato}\n{quantidade}x {evento} = {total}\n\nAinda faltam os dados do cliente. O aviso pra aprovar chega em seguida.',
+  admin_pix_sem_pedido: '💸 Caiu um Pix de {valor} no Mercado Pago que não bate com nenhum pedido esperando. Confere no app e, se for de um cliente, aprova na mão.',
+  admin_pix_valor_diferente: '⚠️ Caiu um Pix de {valor} no Mercado Pago, mas o pedido #{pedido_id} esperando é de {total}.\n{canal} · {contato}\nAvisei o cliente pra conferir o valor. O pedido NÃO foi confirmado.',
   admin_validar: '✅ Pedido #{pedido_id} pronto pra validar\n{quantidade}x {evento} = {total}\nTicketeira: {ticketeira_admin}\n{nome_cliente_completo} · CPF {cpf_mascarado}\n{email} · {telefone}\n\n/aprovar {pedido_id}\n/recusar {pedido_id} motivo',
   admin_humano: '🙋 {canal} · {contato} ({nome}) pediu atendente. Bot pausado nesse chat.',
   admin_venda: '💸 Oferta de venda #{oferta_id}\n{canal} · {contato} ({nome})\nEvento: {evento_texto}\nQtd: {quantidade} · Setor: {setor} · Valor: {valor}',

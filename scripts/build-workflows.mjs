@@ -55,7 +55,7 @@ const CRED = {
 export const W = {
   agenda: 'bf01agenda000001', whatsapp: 'bf02whatsapp0001', instagram: 'bf03instagram001',
   core: 'bf04core00000001', admin: 'bf05admin0000001', enviar: 'bf06enviar000001', erros: 'bf99erros0000001',
-  instagramMeta: 'bf07instagram002', enviarIg: 'bf08enviarig0001',
+  instagramMeta: 'bf07instagram002', enviarIg: 'bf08enviarig0001', pix: 'bf09pixmp0000001',
 };
 
 function workflow(id, name, nodes, ligacoes, { erro = true } = {}) {
@@ -142,7 +142,7 @@ const e = $('Entrada').first().json;
 const d = $input.first().json;
 const ctx = { canal: e.canal, contato_id: e.contato_id, nome: e.nome, texto: e.texto, midia: e.midia ?? null,
   conversa: d.conversa, eventos: d.eventos, textos: d.textos, config: d.config, agora: d.agora, historico: d.historico ?? [],
-  prompt: PROMPT, modelo: $env.OPENAI_MODEL };
+  pix_pendentes: d.pix_pendentes ?? [], prompt: PROMPT, modelo: $env.OPENAI_MODEL };
 const r = processar(ctx);
 return [{ json: { ctx, r, precisaLLM: !!r.precisaLLM, llm: r.llm ?? null } }];`),
   { name: 'Precisa LLM?', type: 'n8n-nodes-base.if', typeVersion: 2.2, parameters: {
@@ -407,6 +407,53 @@ return out;`),
   executar('Enviar', W.enviar),
 ], [['A cada minuto', 'Vencidas'], ['Vencidas', 'Montar'], ['Montar', 'Jitter'], ['Jitter', 'Enviar']]);
 
+// ── Pix automático: a cada minuto olha os Pix que caíram no Mercado Pago e confirma o pedido do valor exato ──
+const MP_BUSCA = 'https://api.mercadopago.com/v1/payments/search?sort=date_created&criteria=desc&limit=50&range=date_created&begin_date=NOW-2DAYS&end_date=NOW';
+const pix = workflow(W.pix, '09 · Pix automático (Mercado Pago)', [
+  { name: 'A cada minuto', type: 'n8n-nodes-base.scheduleTrigger', typeVersion: 1.2, parameters: { rule: { interval: [{ field: 'minutes', minutesInterval: 1 }] } } },
+  code('Ligado?', [], `
+// Sem a chave do Mercado Pago ou com o Pix automático desligado no painel, não consulta nada.
+if (!$env.MP_ACCESS_TOKEN) return [];
+return [{ json: {} }];`),
+  // Consulta o Mercado Pago a cada minuto, o dia todo, sempre que tiver pedido Pix esperando (não gasta token:
+  // é só uma consulta, sem IA). Sem pedido esperando não tem o que conferir.
+  pg('Config', "select coalesce((select valor from app.config where chave = 'pix_auto'), 'false') as pix_auto, (select count(*) from app.pedidos where forma = 'pix' and status = 'aguardando_comprovante' and criado_em > now() - interval '48 hours')::int as esperando"),
+  code('Consultar?', [], `const j = $input.first().json;
+return j.pix_auto === 'true' && j.esperando > 0 ? [{ json: {} }] : [];`),
+  { name: 'Mercado Pago', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2,
+    parameters: { method: 'GET', url: MP_BUSCA, sendHeaders: true, headerParameters: { parameters: [{ name: 'Authorization', value: '=Bearer {{ $env.MP_ACCESS_TOKEN }}' }] }, options: { timeout: 20000 } },
+    retryOnFail: true, maxTries: 2, waitBetweenTries: 5000 },
+  code('SQL carregar', ['sql'], `
+const pagamentos = $input.first().json.results ?? [];
+const ids = pagamentos.filter((p) => p.payment_method_id === 'pix' && p.status === 'approved').map((p) => String(p.id));
+if (!ids.length) return [];
+return [{ json: { pagamentos, sql: sqlPixCarregar(ids) } }];`),
+  pg('Carregar'),
+  code('Casar', ['pix'], `
+const d = $input.first().json;
+const casados = casarPix($('SQL carregar').first().json.pagamentos, d.pedidos ?? [], d.vistos ?? []);
+if (!casados.length) return [];
+const r = aplicarPix(casados, d);
+return [{ json: { ...r, admin: d.config?.admin_numero ?? null } }];`),
+  pg('Gravar'),
+  code('Mensagens', [], `
+const r = $('Casar').first().json;
+const out = [];
+for (const e of r.envios) {
+  if (e.canal === 'instagram') out.push({ json: { saida: 1, contato: e.contato, mensagens: e.mensagens } });
+  else out.push({ json: { saida: 0, numero: e.contato, mensagens: e.mensagens } });
+}
+if (r.admin && r.avisos.length) out.push({ json: { saida: 0, numero: r.admin, mensagens: r.avisos.map((texto) => ({ tipo: 'texto', texto })) } });
+return out;`),
+  rota('Destino', 2),
+  executar('Enviar', W.enviar),
+  executar('Enviar Instagram', W.enviarIg),
+], [
+  ['A cada minuto', 'Ligado?'], ['Ligado?', 'Config'], ['Config', 'Consultar?'], ['Consultar?', 'Mercado Pago'], ['Mercado Pago', 'SQL carregar'],
+  ['SQL carregar', 'Carregar'], ['Carregar', 'Casar'], ['Casar', 'Gravar'], ['Gravar', 'Mensagens'], ['Mensagens', 'Destino'],
+  ['Destino', 'Enviar', 0], ['Destino', 'Enviar Instagram', 1],
+]);
+
 const erros = workflow(W.erros, '99 · Alerta de erro', [
   { name: 'Erro', type: 'n8n-nodes-base.errorTrigger', typeVersion: 1, parameters: {} },
   code('Mensagem', ['cpf'], `
@@ -425,6 +472,7 @@ const arquivos = {
   '01-agenda.json': agenda, '02-entrada-whatsapp.json': whatsapp, '03-entrada-instagram.json': instagram,
   '04-core.json': core, '05-admin.json': admin, '06-enviar.json': enviar, '99-erros.json': erros,
   '07-entrada-instagram-meta.json': instagramMeta, '08-enviar-instagram.json': enviarIg,
+  '09-pix-mercadopago.json': pix,
 };
 mkdirSync(join(RAIZ, 'n8n/workflows'), { recursive: true });
 for (const [nome, wf] of Object.entries(arquivos)) writeFileSync(join(RAIZ, 'n8n/workflows', nome), JSON.stringify(wf, null, 2) + '\n');

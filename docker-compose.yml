@@ -121,6 +121,7 @@ services:
       EVOLUTION_INSTANCE: ${EVOLUTION_INSTANCE}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com}
       OPENAI_MODEL: ${OPENAI_MODEL:-}
+      MP_ACCESS_TOKEN: ${MP_ACCESS_TOKEN:-}
       DEBOUNCE_SEGUNDOS: ${DEBOUNCE_SEGUNDOS:-6}
       PAUSA_HUMANO_HORAS: ${PAUSA_HUMANO_HORAS:-12}
       # Instagram oficial (o token fica na credencial "BF Instagram (Meta)", não aqui)

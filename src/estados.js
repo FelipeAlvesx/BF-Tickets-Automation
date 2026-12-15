@@ -7,6 +7,7 @@ import { textoBot, varsEvento, listaEventos, formatarPreco, ticketeira, setoresA
 import { atalhos, intencaoGlobal, opcaoMenu, opcaoFalada, extrairQuantidade, acharEvento, normalizar, pedidoLLM, lerRespostaLLM } from './extrator.js';
 import { ATENDENTE_PADRAO } from './redacao.js';
 import { validarEmail, formatarCpf, mascararCpf, extrairDados } from './cpf.js';
+import { pixAutoAtivo, valorUnico } from './pix.js';
 
 export const MAX_QTD = 10;
 const CONFIANCA_MIN = 0.6;
@@ -77,6 +78,7 @@ function executar(ctx, respostaLLM) {
     return { pedido_id: c.pedido_id, evento: nome, quantidade: c.quantidade, total, ticketeira: ticketeira(e) };
   };
   const querTelefone = ctx.canal === 'instagram'; // no WhatsApp o telefone é o próprio número
+  const lembrarPix = () => (c.pix_auto ? msg('lembrar_pix_auto', { total_pix: formatarPreco(c.total) }) : msg('lembrar_comprovante'));
 
   // ── ações reutilizáveis ──
   const humano = () => {
@@ -116,7 +118,7 @@ function executar(ctx, respostaLLM) {
     else if (estado === 'escolhendo_setor') pedirSetor(e);
     else if (estado === 'escolhendo_qtd') pedirQtd(e);
     else if (estado === 'escolhendo_pagamento') msg('escolher_pagamento', vPedido());
-    else if (estado === 'aguardando_comprovante') msg('lembrar_comprovante');
+    else if (estado === 'aguardando_comprovante') lembrarPix();
     else if (estado === 'inicio') boasVindas();
   };
   const falha = () => {
@@ -306,13 +308,21 @@ function executar(ctx, respostaLLM) {
       const op = opcaoMenu(t);
       const e = evento(c.evento_id);
       if (op === 2 || /\bpix\b/.test(n)) {
+        // Pix automático: valor único entre os pedidos esperando (1 centavo a menos se repetir).
+        const auto = pixAutoAtivo(cfg, e.id, contato);
+        if (auto) { c.total = valorUnico(c.total, ctx.pix_pendentes ?? []); c.pix_auto = true; } else delete c.pix_auto;
         efeitos.novoPedido = { evento_id: e.id, quantidade: c.quantidade, valor_total: c.total, forma: 'pix', status: 'aguardando_comprovante', ...(c.setor && { setor: c.setor }), ...(c.lote && { lote: c.lote }) };
         estado = 'aguardando_comprovante';
         c.falhas = 0;
         msg('resumo_pix', vPedido());
-        fixa(String(cfg.pix_chave ?? ''), 'chave Pix');
-        // Instagram pela API oficial recebe a foto direto, como o WhatsApp: o pedido do comprovante é o mesmo.
-        msg('pix_instrucao', { pix_titular: cfg.pix_titular ?? '', pix_banco: cfg.pix_banco ?? '' });
+        if (auto) {
+          fixa(String(cfg.pix_auto_chave), 'chave Pix');
+          msg('pix_instrucao_auto', { pix_titular: cfg.pix_auto_titular ?? '', pix_banco: cfg.pix_auto_banco || 'Mercado Pago', total_pix: formatarPreco(c.total) });
+        } else {
+          fixa(String(cfg.pix_chave ?? ''), 'chave Pix');
+          // Instagram pela API oficial recebe a foto direto, como o WhatsApp: o pedido do comprovante é o mesmo.
+          msg('pix_instrucao', { pix_titular: cfg.pix_titular ?? '', pix_banco: cfg.pix_banco ?? '' });
+        }
       } else if (op === 1 || /\b(link|cartao|credito|site)\b/.test(n)) {
         msg('enviar_link');
         fixa(e.link_compra, 'link de compra');
@@ -327,7 +337,7 @@ function executar(ctx, respostaLLM) {
     }
     case 'aguardando_comprovante': {
       const a = atalhos(t, eventos);
-      if (!(a && ['duvida_evento', 'vender'].includes(a.intencao) && tratarIntencao(a))) msg('lembrar_comprovante');
+      if (!(a && ['duvida_evento', 'vender'].includes(a.intencao) && tratarIntencao(a))) lembrarPix();
       break;
     }
     case 'coletando_dados': {

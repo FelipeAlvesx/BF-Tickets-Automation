@@ -65,7 +65,15 @@ COD=$(curl -s -m 20 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $TK
   "Instagram do robô sem acesso (Meta respondeu $COD). As DMs não estão sendo respondidas: provavelmente o token venceu. Chame o Claude." \
   "Instagram do robô respondendo de novo." $?
 
-# 4. Site do painel no ar (Caddy + HTTPS)
+# 4. Mercado Pago (Pix automático): só confere se estiver ligado
+if [ "$(docker compose exec -T postgres psql -U "$(envv POSTGRES_USER)" -d "$(envv POSTGRES_DB)" -Atc "select valor from app.config where chave='pix_auto'" 2>/dev/null)" = true ]; then
+  COD=$(curl -s -m 20 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $(envv MP_ACCESS_TOKEN)" https://api.mercadopago.com/users/me)
+  [ "$COD" = 200 ]; checar mercadopago \
+    "Pix automático sem acesso ao Mercado Pago (resposta $COD): os Pix não estão sendo confirmados sozinhos. Confira os comprovantes na mão e chame o Claude." \
+    "Pix automático conectado ao Mercado Pago de novo." $?
+fi
+
+# 5. Site do painel no ar (Caddy + HTTPS)
 COD=$(curl -s -m 20 -o /dev/null -w '%{http_code}' https://painel.192-102-141-32.sslip.io/privacidade)
 [ "$COD" = 200 ]; checar site \
   "Painel/servidor fora do ar por fora (resposta $COD). Instagram e painel não funcionam. Chame o Claude." \

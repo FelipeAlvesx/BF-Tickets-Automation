@@ -26,6 +26,19 @@ A chave Pix vai aqui embaixo 👇'),
 Assim que pagar, me manda o comprovante por aqui (foto ou print) 😉'),
   ('pix_titular', 'Tá no nome de {pix_titular} ({pix_banco}).'),
   ('lembrar_comprovante', 'Tô aguardando o comprovante do Pix (foto ou print) pra seguir com seu pedido 😉'),
+  ('pix_instrucao_auto', 'Tá no nome de {pix_titular} ({pix_banco}).
+⚠️ Faz o Pix de exatamente {total_pix} que eu confirmo aqui sozinha assim que cair 😉'),
+  ('lembrar_pix_auto', 'Tô de olho aqui: assim que o Pix de {total_pix} cair eu te aviso na hora 😉 Se já pagou e não confirmou em alguns minutos, me manda o comprovante.'),
+  ('pix_valor_diferente', 'Opa, caiu um Pix de {valor} aqui, mas o seu pedido é de {total} 🤔
+Confere o valor, por favor? Se já pagou o valor certo, me manda o comprovante que a equipe confere rapidinho.'),
+  ('pix_confirmado', 'Pix recebido, valeu! ✅
+Pra emitir seu ingresso, me manda numa mensagem só:
+
+• Nome completo
+• CPF
+• E-mail da sua conta na {ticketeira}{item_telefone}
+
+⚠️ O ingresso chega pela {ticketeira}, então usa o mesmo e-mail da sua conta lá, tá?'),
   ('comprovante_recebido', 'Recebi o comprovante, valeu! ✅
 Pra emitir seu ingresso, me manda numa mensagem só:
 
@@ -76,6 +89,15 @@ Pode mandar o número ou o nome.'),
 {quantidade}x {evento} = {total}
 
 Ainda faltam os dados do cliente. O aviso pra aprovar chega em seguida.'),
+  ('admin_pix_confirmado', '💸 Pix confirmado sozinho (Mercado Pago) — pedido #{pedido_id}
+{canal} · {contato}
+{quantidade}x {evento} = {total}
+
+Ainda faltam os dados do cliente. O aviso pra aprovar chega em seguida.'),
+  ('admin_pix_sem_pedido', '💸 Caiu um Pix de {valor} no Mercado Pago que não bate com nenhum pedido esperando. Confere no app e, se for de um cliente, aprova na mão.'),
+  ('admin_pix_valor_diferente', '⚠️ Caiu um Pix de {valor} no Mercado Pago, mas o pedido #{pedido_id} esperando é de {total}.
+{canal} · {contato}
+Avisei o cliente pra conferir o valor. O pedido NÃO foi confirmado.'),
   ('admin_validar', '✅ Pedido #{pedido_id} pronto pra validar
 {quantidade}x {evento} = {total}
 Ticketeira: {ticketeira_admin}

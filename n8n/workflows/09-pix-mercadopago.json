@@ -1,0 +1,398 @@
+{
+  "id": "bf09pixmp0000001",
+  "name": "09 · Pix automático (Mercado Pago)",
+  "active": false,
+  "nodes": [
+    {
+      "name": "A cada minuto",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "b40bd4bf-be1d-04af-ab81-8841ffc080e0",
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "name": "Ligado?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// Sem a chave do Mercado Pago ou com o Pix automático desligado no painel, não consulta nada.\nif (!$env.MP_ACCESS_TOKEN) return [];\nreturn [{ json: {} }];\n"
+      },
+      "id": "2315f917-91f8-29a9-d9f2-6cc80c0a2c73",
+      "position": [
+        220,
+        300
+      ]
+    },
+    {
+      "name": "Config",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select coalesce((select valor from app.config where chave = 'pix_auto'), 'false') as pix_auto, (select count(*) from app.pedidos where forma = 'pix' and status = 'aguardando_comprovante' and criado_em > now() - interval '48 hours')::int as esperando",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "bfPostgres000001",
+          "name": "BF Postgres"
+        }
+      },
+      "id": "7e49a2f2-177f-e1d6-8a5a-8d179d649467",
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "name": "Consultar?",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const j = $input.first().json;\nreturn j.pix_auto === 'true' && j.esperando > 0 ? [{ json: {} }] : [];\n"
+      },
+      "id": "edecd8fe-5a4c-6e99-f52e-cb6d607dcc20",
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "name": "Mercado Pago",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.mercadopago.com/v1/payments/search?sort=date_created&criteria=desc&limit=50&range=date_created&begin_date=NOW-2DAYS&end_date=NOW",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.MP_ACCESS_TOKEN }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "id": "ddee9b48-120f-e13d-5f21-0446c2e3fba5",
+      "position": [
+        880,
+        300
+      ]
+    },
+    {
+      "name": "SQL carregar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// ==== GERADO por scripts/build-workflows.mjs a partir de src/ (sql). Edite em src/ e rode make build. ====\n// ── src/cpf.js ──\n// Validação de CPF e e-mail, máscara para logs (LGPD).\n\nfunction soDigitos(s) {\n  return String(s ?? '').replace(/\\D/g, '');\n}\n\nfunction validarCpf(entrada) {\n  const c = soDigitos(entrada);\n  if (c.length !== 11 || /^(\\d)\\1{10}$/.test(c)) return false;\n  const dv = (n) => {\n    let soma = 0;\n    for (let i = 0; i < n; i++) soma += Number(c[i]) * (n + 1 - i);\n    const r = (soma * 10) % 11;\n    return r === 10 ? 0 : r;\n  };\n  return dv(9) === Number(c[9]) && dv(10) === Number(c[10]);\n}\n\nfunction formatarCpf(entrada) {\n  const c = soDigitos(entrada);\n  return `${c.slice(0, 3)}.${c.slice(3, 6)}.${c.slice(6, 9)}-${c.slice(9)}`;\n}\n\n// 123.456.789-09 -> ***.456.789-**\nfunction mascararCpf(entrada) {\n  const c = soDigitos(entrada);\n  return `***.${c.slice(3, 6)}.${c.slice(6, 9)}-**`;\n}\n\n// Mascara qualquer CPF (com ou sem pontuação) dentro de um texto livre.\nfunction mascararCpfsNoTexto(texto) {\n  return String(texto ?? '').replace(/\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b/g, (m) => mascararCpf(m));\n}\n\nfunction validarEmail(s) {\n  return /^[^\\s@]+@[^\\s@]+\\.[a-z]{2,}$/i.test(String(s ?? '').trim());\n}\n\n// Palavras que não são nome (evita \"já paguei\" virar o nome do cliente).\nconst NAO_NOME = new Set(['ja', 'já', 'paguei', 'pago', 'ok', 'oi', 'ola', 'olá', 'segue', 'seguem', 'aqui', 'pronto', 'obrigado',\n  'obrigada', 'valeu', 'bom', 'boa', 'dia', 'tarde', 'noite', 'meu', 'minha', 'meus', 'dados', 'sim', 'nao', 'não', 'comprovante',\n  'pix', 'enviei', 'mandei', 'certo', 'beleza', 'blz', 'tudo', 'bem', 'tá', 'ta', 'esta', 'está']);\nconst NUM = /[+(]?\\d[\\d().-]*/g;\n\n// Lê nome, CPF, e-mail e telefone de uma mensagem livre (uma linha por dado, vírgulas ou tudo junto).\n// CPF só vale com dígito verificador certo; com telefone=false, 11 dígitos inválidos contam como CPF errado.\n// -> { nome?, cpf? (só dígitos), email?, telefone? (DDD+número), cpfInvalido? }\nfunction extrairDados(texto, { telefone: querTelefone = true } = {}) {\n  const out = {};\n  let t = String(texto ?? '');\n  const em = t.match(/[^\\s@,;:<>()]+@[^\\s@,;:<>()]+\\.[a-z]{2,}/i);\n  if (em) { out.email = em[0].toLowerCase(); t = t.replace(em[0], ' '); }\n  t = t.replace(/\\b(meu nome (é|e)|me chamo|nome completo|nome|cpf|e-?mail|telefone|celular|whatsapp|whats|tel|cel|fone)\\b\\s*[:=-]?/gi, ' ');\n  for (const linha of t.split(/[\\n,;|]+/)) {\n    const nums = linha.match(NUM) ?? [];\n    for (let i = 0; i < nums.length; i++) {\n      const d = soDigitos(nums[i]);\n      if (d.length === 11 && validarCpf(d)) { out.cpf ??= d; continue; }\n      if (/^\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}$/.test(nums[i]) || (d.length === 11 && !querTelefone)) { out.cpfInvalido = true; continue; }\n      // Telefone pode vir quebrado: \"(71) 99999-8888\", \"+55 71 99999-8888\".\n      let acc = d;\n      let j = i;\n      while (acc.length < 10 && j + 1 < nums.length) acc += soDigitos(nums[++j]);\n      if (querTelefone && acc.length >= 10 && acc.length <= 13) { out.telefone ??= acc.replace(/^55(?=\\d{10,11}$)/, ''); i = j; }\n    }\n    const palavras = linha.replace(NUM, ' ').replace(/[^\\p{L}'’.\\s-]/gu, ' ').trim().split(/\\s+/).filter((p) => /\\p{L}/u.test(p));\n    if (!out.nome && palavras.length >= 2 && !palavras.some((p) => NAO_NOME.has(p.toLowerCase()))) {\n      const nome = palavras.join(' ');\n      if (nome.length <= 100) out.nome = nome;\n    }\n  }\n  return out;\n}\n\n// ── src/sql.js ──\n// Monta o SQL que grava o resultado do core num único statement (CTEs).\n// Literais escapados aqui (standard_conforming_strings=on, padrão do Postgres).\n\n\n\nfunction lit(v) {\n  if (v === null || v === undefined) return 'null';\n  if (typeof v === 'number') return Number.isFinite(v) ? String(v) : 'null';\n  if (typeof v === 'boolean') return v ? 'true' : 'false';\n  if (typeof v === 'object') return `${lit(JSON.stringify(v))}::jsonb`;\n  const s = String(v).replace(/\\0/g, '').replace(/'/g, \"''\");\n  // O node Postgres do n8n formata a query com pg-promise: \"$1\" num texto de cliente viraria\n  // placeholder. Texto com $ vai como U&'' com o $ em \\0024.\n  if (!s.includes('$')) return `'${s}'`;\n  return `U&'${s.replace(/\\\\/g, '\\\\\\\\').replace(/\\$/g, '\\\\0024')}'`;\n}\n\nconst COLUNAS_PEDIDO = ['comprovante_url', 'nome', 'cpf', 'email', 'telefone', 'status'];\n\n// ctx = entrada do core; r = resultado de processar(). Devolve 1 linha: {pedido_id}.\nfunction sqlGravar(ctx, r) {\n  const ctes = [];\n  const { novoPedido, atualizarPedido, novaOferta } = r.efeitos ?? {};\n  const canal = lit(ctx.canal);\n  const contato = lit(ctx.contato_id);\n\n  if (novoPedido) {\n    const p = novoPedido;\n    ctes.push(`np as (insert into app.pedidos (canal, contato_id, evento_id, quantidade, valor_total, forma, status, setor, lote)\n  values (${canal}, ${contato}, ${lit(p.evento_id)}, ${lit(p.quantidade)}, ${lit(p.valor_total)}, ${lit(p.forma)}, ${lit(p.status)}, ${lit(p.setor)}, ${lit(p.lote)}) returning id)`);\n  }\n  if (atualizarPedido?.id) {\n    const sets = COLUNAS_PEDIDO.filter((k) => k in atualizarPedido).map((k) => `${k}=${lit(atualizarPedido[k])}`);\n    ctes.push(`up as (update app.pedidos set ${sets.join(', ')}, atualizado_em=now()\n  where id=${Number(atualizarPedido.id)} and canal=${canal} and contato_id=${contato} and status not in ('aprovado','recusado','cancelado'))`);\n  }\n  if (novaOferta) {\n    const o = novaOferta;\n    ctes.push(`nov as (insert into app.ofertas_venda (canal, contato_id, evento_texto, quantidade, setor, valor_pedido)\n  values (${canal}, ${contato}, ${lit(o.evento_texto)}, ${lit(o.quantidade)}, ${lit(o.setor)}, ${lit(o.valor_pedido)}))`);\n  }\n  const hist = [];\n  const entrada = [ctx.midia ? `[${ctx.midia.tipo}]` : '', ctx.texto ?? ''].filter(Boolean).join(' ');\n  if (entrada) hist.push(['in', entrada]);\n  for (const m of r.mensagens ?? []) hist.push(['out', m.texto ?? m.url ?? '']);\n  if (hist.length) {\n    ctes.push(`h as (insert into app.historico (canal, contato_id, direcao, texto) values\n  ${hist.map(([d, t]) => `(${canal}, ${contato}, ${lit(d)}, ${lit(mascararCpfsNoTexto(t))})`).join(',\\n  ')})`);\n  }\n  const ctxJson = lit(r.contexto ?? {});\n  const ctxFinal = novoPedido ? `${ctxJson} || jsonb_build_object('pedido_id', (select id from np))` : ctxJson;\n  ctes.push(`cv as (insert into app.conversas (canal, contato_id, nome, estado, contexto, pausado_ate, atualizado_em)\n  values (${canal}, ${contato}, ${lit(ctx.nome || null)}, ${lit(r.estado)}, ${ctxFinal}, ${lit(r.pausado_ate)}, now())\n  on conflict (canal, contato_id) do update set nome=coalesce(excluded.nome, app.conversas.nome), estado=excluded.estado,\n  contexto=excluded.contexto, pausado_ate=excluded.pausado_ate, atualizado_em=now())`);\n  return `with ${ctes.join(',\\n')}\\nselect ${novoPedido ? '(select id from np)' : 'null::int'} as pedido_id`;\n}\n\n// Tudo que o core precisa numa ida ao banco: conversa, eventos ativos, textos, config e as últimas\n// mensagens (para a conversa humanizada lembrar o que já foi dito). Só as das últimas 24 h, o mesmo prazo\n// em que o roteiro recomeça: com papo de dias atrás a IA continua o assunto antigo em vez de reescrever.\nfunction sqlCarregar(canal, contatoId) {\n  return `select\n  (select to_jsonb(c) from app.conversas c where c.canal=${lit(canal)} and c.contato_id=${lit(contatoId)}) as conversa,\n  (select coalesce(jsonb_agg(jsonb_build_object('direcao', h.direcao, 'texto', h.texto) order by h.id), '[]') from (\n    select id, direcao, texto from app.historico where canal=${lit(canal)} and contato_id=${lit(contatoId)} and criado_em > now() - interval '24 hours' order by id desc limit 16) h) as historico,\n  (select coalesce(jsonb_agg(to_jsonb(e) order by e.data_evento), '[]') from app.eventos e where e.ativo) as eventos,\n  (select coalesce(jsonb_object_agg(chave, texto), '{}') from app.mensagens) as textos,\n  (select coalesce(jsonb_object_agg(chave, valor), '{}') from app.config) as config,\n  (select coalesce(jsonb_agg(p.valor_total), '[]') from app.pedidos p where p.forma = 'pix' and p.status = 'aguardando_comprovante'\n    and p.criado_em > now() - interval '48 hours') as pix_pendentes,\n  now() as agora`;\n}\n\n// Pix automático: pedidos esperando Pix, ids já tratados e o que precisa para montar as mensagens.\nfunction sqlPixCarregar(ids) {\n  const lista = ids.length ? ids.map(lit).join(', ') : 'null';\n  return `select\n  (select coalesce(jsonb_agg(to_jsonb(p) || jsonb_build_object('pix_auto', exists(select 1 from app.conversas c where c.canal = p.canal\n      and c.contato_id = p.contato_id and c.contexto->>'pedido_id' = p.id::text and c.contexto->>'pix_auto' = 'true')) order by p.id), '[]')\n    from app.pedidos p where p.forma = 'pix' and p.status = 'aguardando_comprovante' and p.criado_em > now() - interval '48 hours') as pedidos,\n  (select coalesce(jsonb_agg(r.id), '[]') from app.pix_recebidos r where r.id in (${lista})) as vistos,\n  (select coalesce(jsonb_agg(to_jsonb(e)), '[]') from app.eventos e) as eventos,\n  (select coalesce(jsonb_object_agg(chave, texto), '{}') from app.mensagens) as textos,\n  (select coalesce(jsonb_object_agg(chave, valor), '{}') from app.config) as config`;\n}\n// ==== fim do código gerado ====\n\nconst pagamentos = $input.first().json.results ?? [];\nconst ids = pagamentos.filter((p) => p.payment_method_id === 'pix' && p.status === 'approved').map((p) => String(p.id));\nif (!ids.length) return [];\nreturn [{ json: { pagamentos, sql: sqlPixCarregar(ids) } }];\n"
+      },
+      "id": "5b5363e5-df95-e4a5-2cd5-9a75eca0edbd",
+      "position": [
+        1100,
+        300
+      ]
+    },
+    {
+      "name": "Carregar",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "bfPostgres000001",
+          "name": "BF Postgres"
+        }
+      },
+      "id": "c3706a8e-ab5b-c893-a7c0-f31c5211693b",
+      "position": [
+        1320,
+        300
+      ]
+    },
+    {
+      "name": "Casar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "// ==== GERADO por scripts/build-workflows.mjs a partir de src/ (pix). Edite em src/ e rode make build. ====\n// ── src/templates.js ──\n// Textos padrão do bot e renderização de templates.\n// Fonte única: db/mensagens.sql é gerado daqui (scripts/build-workflows.mjs) e o\n// dono edita no NocoDB. Se uma linha sumir do banco, vale o padrão abaixo.\n\nconst TEXTOS_PADRAO = {\n  // Com a conversa humanizada (config humanizar), estes textos são o rascunho que a IA reescreve;\n  // sem ela, ou se a IA falhar, saem como estão. Valores e links saem sempre exatos.\n  boas_vindas: 'Oi{nome_cliente}! Aqui é {atendente}, da BF Tickets 😊\\nTá procurando ingresso pra algum evento ou quer vender o seu?',\n  escolher_evento: 'Massa! Pra qual evento?\\n\\n{lista_eventos}\\n\\nPode mandar o número ou o nome.',\n  sem_eventos: 'No momento a gente não tem evento à venda por aqui 😕 Vou chamar alguém da equipe pra te ajudar, tá?',\n  pedir_qtd: '{evento} tá {preco} cada.\\nQuantos ingressos você quer?',\n  qtd_invalida: 'Me diz só a quantidade de ingressos, de 1 a {max} 😉',\n  escolher_pagamento: 'Fechado: {quantidade}x {evento} = {total}.\\nComo prefere pagar: no link (cartão) ou no Pix?',\n  enviar_link: 'Show! Aqui o link oficial pra você garantir o seu 👇',\n  link_fim: 'Qualquer dúvida é só chamar 😉',\n  resumo_pix: 'Fechou! Seu pedido:\\n🎟 {evento}\\n🔢 {quantidade} ingresso(s)\\n💰 Total: {total}\\n\\nA chave Pix vai aqui embaixo 👇',\n  pix_instrucao: 'Tá no nome de {pix_titular} ({pix_banco}).\\nAssim que pagar, me manda o comprovante por aqui (foto ou print) 😉',\n  // Era o texto do Instagram no tempo do ManyChat; fica para não sumir do painel quem editou.\n  pix_titular: 'Tá no nome de {pix_titular} ({pix_banco}).',\n  lembrar_comprovante: 'Tô aguardando o comprovante do Pix (foto ou print) pra seguir com seu pedido 😉',\n  // Pix automático (Mercado Pago): o robô confirma sozinho quando o valor exato cai.\n  pix_instrucao_auto: 'Tá no nome de {pix_titular} ({pix_banco}).\\n⚠️ Faz o Pix de exatamente {total_pix} que eu confirmo aqui sozinha assim que cair 😉',\n  lembrar_pix_auto: 'Tô de olho aqui: assim que o Pix de {total_pix} cair eu te aviso na hora 😉 Se já pagou e não confirmou em alguns minutos, me manda o comprovante.',\n  pix_valor_diferente: 'Opa, caiu um Pix de {valor} aqui, mas o seu pedido é de {total} 🤔\\nConfere o valor, por favor? Se já pagou o valor certo, me manda o comprovante que a equipe confere rapidinho.',\n  pix_confirmado: 'Pix recebido, valeu! ✅\\nPra emitir seu ingresso, me manda numa mensagem só:\\n\\n• Nome completo\\n• CPF\\n• E-mail da sua conta na {ticketeira}{item_telefone}\\n\\n⚠️ O ingresso chega pela {ticketeira}, então usa o mesmo e-mail da sua conta lá, tá?',\n  // {item_telefone} só aparece no Instagram (no WhatsApp o número já é o do cliente).\n  comprovante_recebido: 'Recebi o comprovante, valeu! ✅\\nPra emitir seu ingresso, me manda numa mensagem só:\\n\\n• Nome completo\\n• CPF\\n• E-mail da sua conta na {ticketeira}{item_telefone}\\n\\n⚠️ O ingresso chega pela {ticketeira}, então usa o mesmo e-mail da sua conta lá, tá?',\n  dados_faltando: 'Quase lá! Só falta: {faltando}.',\n  cpf_invalido: 'Hmm, esse CPF não parece válido 🤔 Confere e me manda de novo?',\n  // Textos do cliente não mostram o número do pedido (só o admin vê, para aprovar).\n  aguardando_validacao: 'Prontinho! Seu pedido tá em validação. Assim que a gente conferir o pagamento eu te aviso por aqui 😉',\n  ainda_validando: 'Seu pedido ainda tá em validação, já já te aviso! 🙏',\n  pedido_aprovado: 'Pagamento confirmado ✅ Seu pedido pro {evento} foi aprovado! O ingresso vai chegar pela {ticketeira} no e-mail que você informou.\\n\\nValeu por comprar com a BF Tickets! 🎟',\n  pedido_recusado: 'Poxa, não consegui validar seu pedido pro {evento}.{motivo}\\nSe precisar, é só me chamar.',\n  venda_evento: 'Massa! De qual evento é o ingresso que você quer vender?',\n  venda_qtd: 'Show! Quantos ingressos você tem?',\n  venda_setor: 'Qual o setor ou tipo (pista, camarote, meia...)?',\n  venda_valor: 'E quanto você quer em cada um?',\n  venda_registrada: 'Anotado! Alguém da equipe vai te responder por aqui rapidinho 😉',\n  info_evento: '{nome}\\n📅 {data}\\n📍 {local}\\n💰 {preco}{extras}\\n🔗 {link}',\n  escolher_setor: '{evento}{lote}: qual setor você prefere?\\n\\n{lista_setores}\\n\\nPode mandar o número ou o nome.',\n  promo_evento: '🔥 {promo}',\n  esgotado: 'Poxa, os ingressos do {evento} esgotaram por aqui 😕',\n  lista_eventos: 'Ó os eventos com ingresso à venda:\\n\\n{lista_eventos}',\n  nao_entendi: 'Hmm, não peguei muito bem 😅',\n  chamando_humano: 'Vou chamar alguém da equipe pra continuar com você, só um instante! 🙏',\n  cancelado: 'Beleza, cancelei. Se quiser recomeçar é só mandar um oi 😉',\n  midia_nao_suportada: 'Por aqui só consigo ler texto, foto ou PDF 🙈 Me manda por escrito?',\n  // Sai sempre exatamente assim (a IA não reescreve): o cliente perguntou se fala com um robô.\n  link_grupo: 'Entra no nosso grupo do WhatsApp! É lá que a gente solta as festas e as promoções primeiro 👇\\n{link_grupo}',\n  sou_assistente: 'Sou {atendente}, assistente virtual da BF Tickets 🤖 Te ajudo com ingressos por aqui, mas se preferir falar com alguém da equipe é só dizer!',\n  de_nada: 'Imagina! Qualquer coisa é só chamar 😉',\n  // avisos ao admin\n  admin_comprovante: '🧾 Comprovante recebido — pedido #{pedido_id}\\n{canal} · {contato}\\n{quantidade}x {evento} = {total}\\n\\nAinda faltam os dados do cliente. O aviso pra aprovar chega em seguida.',\n  admin_pix_confirmado: '💸 Pix confirmado sozinho (Mercado Pago) — pedido #{pedido_id}\\n{canal} · {contato}\\n{quantidade}x {evento} = {total}\\n\\nAinda faltam os dados do cliente. O aviso pra aprovar chega em seguida.',\n  admin_pix_sem_pedido: '💸 Caiu um Pix de {valor} no Mercado Pago que não bate com nenhum pedido esperando. Confere no app e, se for de um cliente, aprova na mão.',\n  admin_pix_valor_diferente: '⚠️ Caiu um Pix de {valor} no Mercado Pago, mas o pedido #{pedido_id} esperando é de {total}.\\n{canal} · {contato}\\nAvisei o cliente pra conferir o valor. O pedido NÃO foi confirmado.',\n  admin_validar: '✅ Pedido #{pedido_id} pronto pra validar\\n{quantidade}x {evento} = {total}\\nTicketeira: {ticketeira_admin}\\n{nome_cliente_completo} · CPF {cpf_mascarado}\\n{email} · {telefone}\\n\\n/aprovar {pedido_id}\\n/recusar {pedido_id} motivo',\n  admin_humano: '🙋 {canal} · {contato} ({nome}) pediu atendente. Bot pausado nesse chat.',\n  admin_venda: '💸 Oferta de venda #{oferta_id}\\n{canal} · {contato} ({nome})\\nEvento: {evento_texto}\\nQtd: {quantidade} · Setor: {setor} · Valor: {valor}',\n  admin_story: '📲 Hora do story! Arte acima, legenda e link abaixo:',\n};\n\nfunction textoBot(textos, chave, vars = {}) {\n  const t = textos?.[chave] ?? TEXTOS_PADRAO[chave] ?? chave;\n  return render(t, vars);\n}\n\n// {chave} -> valor; chave sem valor fica vazia.\nfunction render(t, vars = {}) {\n  return String(t).replace(/\\{(\\w+)\\}/g, (_, k) => (vars[k] ?? '') + '');\n}\n\nconst TZ = 'America/Bahia';\n\nfunction formatarData(iso) {\n  if (!iso) return '';\n  const d = new Date(iso);\n  const dia = new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, weekday: 'short', day: '2-digit', month: '2-digit' }).format(d);\n  const hora = new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(d);\n  return `${dia.replace('.', '')} às ${hora}`;\n}\n\nfunction formatarPreco(v) {\n  if (v === null || v === undefined || v === '') return '';\n  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(v)).replace(/\\s/g, ' ');\n}\n\n// Nome da ticketeira de origem do evento (Ticketmaker, Ingresse...) para os textos do cliente.\nfunction ticketeira(e) {\n  return String(e?.ticketeira ?? '').trim() || 'ticketeira oficial do evento';\n}\n\n// ── lotes, setores e promoções (eventos.lotes / setores / promos) ──\n// lotes: [{nome, precos: [um por setor], ate: ISO|null, esgotado, sem_taxa}]; o vigente é o primeiro que não\n// esgotou nem venceu. Evento sem lotes cadastrados = um lote com eventos.preco (cadastro antigo).\n// Preço vazio num setor = setor fora deste lote. promos: [{texto, desconto (%), min_qtd, ate}].\nconst vale = (ate, agora) => !ate || new Date(ate) > new Date(agora ?? Date.now());\n\nfunction lotesDe(e) {\n  return e?.lotes?.length ? e.lotes : [{ nome: '', precos: [e?.preco ?? 0] }];\n}\n\nfunction loteAtual(e, agora) {\n  return lotesDe(e).find((l) => !l.esgotado && vale(l.ate, agora)) ?? null;\n}\n\n// Setores à venda no lote vigente: [{i, nome, preco}]. Evento sem setor: um item com nome ''.\nfunction setoresAVenda(e, agora) {\n  const l = loteAtual(e, agora);\n  if (!l) return [];\n  const nomes = e?.setores?.length ? e.setores : [''];\n  return nomes.map((nome, i) => ({ i, nome, preco: l.precos?.[i] })).filter((s) => s.preco !== null && s.preco !== undefined && s.preco !== '')\n    .map((s) => ({ ...s, preco: Number(s.preco) }));\n}\n\nfunction promosAtivas(e, agora) {\n  return (e?.promos ?? []).filter((p) => String(p.texto ?? '').trim() && vale(p.ate, agora));\n}\n\n// Maior desconto (%) de promo ativa que vale para essa quantidade.\nfunction descontoPara(e, qtd, agora) {\n  return Math.max(0, ...promosAtivas(e, agora).filter((p) => Number(qtd) >= (Number(p.min_qtd) || 1)).map((p) => Number(p.desconto) || 0));\n}\n\nfunction totalPedido(preco, qtd, pct = 0) {\n  return Math.round(Number(preco) * qtd * (100 - pct)) / 100;\n}\n\n// \"2º lote, sem taxa\"\nfunction nomeLote(l) {\n  return [l?.nome, l?.sem_taxa && 'sem taxa'].filter(Boolean).join(', ');\n}\n\n// Preço para texto: \"R$ 60,00 (1º lote)\" ou \"Pista R$ 60,00 · VIP R$ 120,00 (2º lote, sem taxa)\".\nfunction precoTexto(e, agora) {\n  const s = setoresAVenda(e, agora);\n  if (!s.length) return 'esgotado';\n  const lote = nomeLote(loteAtual(e, agora));\n  const valores = s.map((x) => `${x.nome ? `${x.nome} ` : ''}${formatarPreco(x.preco)}`).join(' · ');\n  return lote ? `${valores} (${lote})` : valores;\n}\n\nfunction varsEvento(e, agora) {\n  if (!e) return {};\n  const promo = promosAtivas(e, agora).map((p) => p.texto.trim()).join(' · ');\n  const atracoes = String(e.atracoes ?? '').trim();\n  const extras = [atracoes && `🎤 ${atracoes}`, promo && `🔥 ${promo}`].filter(Boolean).map((x) => `\\n${x}`).join('');\n  return {\n    nome: e.nome, evento: e.nome, data: formatarData(e.data_evento), local: e.local ?? '', link: e.link_compra ?? '',\n    preco: precoTexto(e, agora), lote: nomeLote(loteAtual(e, agora)), promo, atracoes, extras, ticketeira: ticketeira(e),\n  };\n}\n\nfunction listaEventos(eventos) {\n  return eventos.map((e, i) => `${i + 1} - ${e.nome} (${formatarData(e.data_evento)})`).join('\\n');\n}\n\n// ── src/cpf.js ──\n// Validação de CPF e e-mail, máscara para logs (LGPD).\n\nfunction soDigitos(s) {\n  return String(s ?? '').replace(/\\D/g, '');\n}\n\nfunction validarCpf(entrada) {\n  const c = soDigitos(entrada);\n  if (c.length !== 11 || /^(\\d)\\1{10}$/.test(c)) return false;\n  const dv = (n) => {\n    let soma = 0;\n    for (let i = 0; i < n; i++) soma += Number(c[i]) * (n + 1 - i);\n    const r = (soma * 10) % 11;\n    return r === 10 ? 0 : r;\n  };\n  return dv(9) === Number(c[9]) && dv(10) === Number(c[10]);\n}\n\nfunction formatarCpf(entrada) {\n  const c = soDigitos(entrada);\n  return `${c.slice(0, 3)}.${c.slice(3, 6)}.${c.slice(6, 9)}-${c.slice(9)}`;\n}\n\n// 123.456.789-09 -> ***.456.789-**\nfunction mascararCpf(entrada) {\n  const c = soDigitos(entrada);\n  return `***.${c.slice(3, 6)}.${c.slice(6, 9)}-**`;\n}\n\n// Mascara qualquer CPF (com ou sem pontuação) dentro de um texto livre.\nfunction mascararCpfsNoTexto(texto) {\n  return String(texto ?? '').replace(/\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b/g, (m) => mascararCpf(m));\n}\n\nfunction validarEmail(s) {\n  return /^[^\\s@]+@[^\\s@]+\\.[a-z]{2,}$/i.test(String(s ?? '').trim());\n}\n\n// Palavras que não são nome (evita \"já paguei\" virar o nome do cliente).\nconst NAO_NOME = new Set(['ja', 'já', 'paguei', 'pago', 'ok', 'oi', 'ola', 'olá', 'segue', 'seguem', 'aqui', 'pronto', 'obrigado',\n  'obrigada', 'valeu', 'bom', 'boa', 'dia', 'tarde', 'noite', 'meu', 'minha', 'meus', 'dados', 'sim', 'nao', 'não', 'comprovante',\n  'pix', 'enviei', 'mandei', 'certo', 'beleza', 'blz', 'tudo', 'bem', 'tá', 'ta', 'esta', 'está']);\nconst NUM = /[+(]?\\d[\\d().-]*/g;\n\n// Lê nome, CPF, e-mail e telefone de uma mensagem livre (uma linha por dado, vírgulas ou tudo junto).\n// CPF só vale com dígito verificador certo; com telefone=false, 11 dígitos inválidos contam como CPF errado.\n// -> { nome?, cpf? (só dígitos), email?, telefone? (DDD+número), cpfInvalido? }\nfunction extrairDados(texto, { telefone: querTelefone = true } = {}) {\n  const out = {};\n  let t = String(texto ?? '');\n  const em = t.match(/[^\\s@,;:<>()]+@[^\\s@,;:<>()]+\\.[a-z]{2,}/i);\n  if (em) { out.email = em[0].toLowerCase(); t = t.replace(em[0], ' '); }\n  t = t.replace(/\\b(meu nome (é|e)|me chamo|nome completo|nome|cpf|e-?mail|telefone|celular|whatsapp|whats|tel|cel|fone)\\b\\s*[:=-]?/gi, ' ');\n  for (const linha of t.split(/[\\n,;|]+/)) {\n    const nums = linha.match(NUM) ?? [];\n    for (let i = 0; i < nums.length; i++) {\n      const d = soDigitos(nums[i]);\n      if (d.length === 11 && validarCpf(d)) { out.cpf ??= d; continue; }\n      if (/^\\d{3}\\.\\d{3}\\.\\d{3}-\\d{2}$/.test(nums[i]) || (d.length === 11 && !querTelefone)) { out.cpfInvalido = true; continue; }\n      // Telefone pode vir quebrado: \"(71) 99999-8888\", \"+55 71 99999-8888\".\n      let acc = d;\n      let j = i;\n      while (acc.length < 10 && j + 1 < nums.length) acc += soDigitos(nums[++j]);\n      if (querTelefone && acc.length >= 10 && acc.length <= 13) { out.telefone ??= acc.replace(/^55(?=\\d{10,11}$)/, ''); i = j; }\n    }\n    const palavras = linha.replace(NUM, ' ').replace(/[^\\p{L}'’.\\s-]/gu, ' ').trim().split(/\\s+/).filter((p) => /\\p{L}/u.test(p));\n    if (!out.nome && palavras.length >= 2 && !palavras.some((p) => NAO_NOME.has(p.toLowerCase()))) {\n      const nome = palavras.join(' ');\n      if (nome.length <= 100) out.nome = nome;\n    }\n  }\n  return out;\n}\n\n// ── src/sql.js ──\n// Monta o SQL que grava o resultado do core num único statement (CTEs).\n// Literais escapados aqui (standard_conforming_strings=on, padrão do Postgres).\n\n\n\nfunction lit(v) {\n  if (v === null || v === undefined) return 'null';\n  if (typeof v === 'number') return Number.isFinite(v) ? String(v) : 'null';\n  if (typeof v === 'boolean') return v ? 'true' : 'false';\n  if (typeof v === 'object') return `${lit(JSON.stringify(v))}::jsonb`;\n  const s = String(v).replace(/\\0/g, '').replace(/'/g, \"''\");\n  // O node Postgres do n8n formata a query com pg-promise: \"$1\" num texto de cliente viraria\n  // placeholder. Texto com $ vai como U&'' com o $ em \\0024.\n  if (!s.includes('$')) return `'${s}'`;\n  return `U&'${s.replace(/\\\\/g, '\\\\\\\\').replace(/\\$/g, '\\\\0024')}'`;\n}\n\nconst COLUNAS_PEDIDO = ['comprovante_url', 'nome', 'cpf', 'email', 'telefone', 'status'];\n\n// ctx = entrada do core; r = resultado de processar(). Devolve 1 linha: {pedido_id}.\nfunction sqlGravar(ctx, r) {\n  const ctes = [];\n  const { novoPedido, atualizarPedido, novaOferta } = r.efeitos ?? {};\n  const canal = lit(ctx.canal);\n  const contato = lit(ctx.contato_id);\n\n  if (novoPedido) {\n    const p = novoPedido;\n    ctes.push(`np as (insert into app.pedidos (canal, contato_id, evento_id, quantidade, valor_total, forma, status, setor, lote)\n  values (${canal}, ${contato}, ${lit(p.evento_id)}, ${lit(p.quantidade)}, ${lit(p.valor_total)}, ${lit(p.forma)}, ${lit(p.status)}, ${lit(p.setor)}, ${lit(p.lote)}) returning id)`);\n  }\n  if (atualizarPedido?.id) {\n    const sets = COLUNAS_PEDIDO.filter((k) => k in atualizarPedido).map((k) => `${k}=${lit(atualizarPedido[k])}`);\n    ctes.push(`up as (update app.pedidos set ${sets.join(', ')}, atualizado_em=now()\n  where id=${Number(atualizarPedido.id)} and canal=${canal} and contato_id=${contato} and status not in ('aprovado','recusado','cancelado'))`);\n  }\n  if (novaOferta) {\n    const o = novaOferta;\n    ctes.push(`nov as (insert into app.ofertas_venda (canal, contato_id, evento_texto, quantidade, setor, valor_pedido)\n  values (${canal}, ${contato}, ${lit(o.evento_texto)}, ${lit(o.quantidade)}, ${lit(o.setor)}, ${lit(o.valor_pedido)}))`);\n  }\n  const hist = [];\n  const entrada = [ctx.midia ? `[${ctx.midia.tipo}]` : '', ctx.texto ?? ''].filter(Boolean).join(' ');\n  if (entrada) hist.push(['in', entrada]);\n  for (const m of r.mensagens ?? []) hist.push(['out', m.texto ?? m.url ?? '']);\n  if (hist.length) {\n    ctes.push(`h as (insert into app.historico (canal, contato_id, direcao, texto) values\n  ${hist.map(([d, t]) => `(${canal}, ${contato}, ${lit(d)}, ${lit(mascararCpfsNoTexto(t))})`).join(',\\n  ')})`);\n  }\n  const ctxJson = lit(r.contexto ?? {});\n  const ctxFinal = novoPedido ? `${ctxJson} || jsonb_build_object('pedido_id', (select id from np))` : ctxJson;\n  ctes.push(`cv as (insert into app.conversas (canal, contato_id, nome, estado, contexto, pausado_ate, atualizado_em)\n  values (${canal}, ${contato}, ${lit(ctx.nome || null)}, ${lit(r.estado)}, ${ctxFinal}, ${lit(r.pausado_ate)}, now())\n  on conflict (canal, contato_id) do update set nome=coalesce(excluded.nome, app.conversas.nome), estado=excluded.estado,\n  contexto=excluded.contexto, pausado_ate=excluded.pausado_ate, atualizado_em=now())`);\n  return `with ${ctes.join(',\\n')}\\nselect ${novoPedido ? '(select id from np)' : 'null::int'} as pedido_id`;\n}\n\n// Tudo que o core precisa numa ida ao banco: conversa, eventos ativos, textos, config e as últimas\n// mensagens (para a conversa humanizada lembrar o que já foi dito). Só as das últimas 24 h, o mesmo prazo\n// em que o roteiro recomeça: com papo de dias atrás a IA continua o assunto antigo em vez de reescrever.\nfunction sqlCarregar(canal, contatoId) {\n  return `select\n  (select to_jsonb(c) from app.conversas c where c.canal=${lit(canal)} and c.contato_id=${lit(contatoId)}) as conversa,\n  (select coalesce(jsonb_agg(jsonb_build_object('direcao', h.direcao, 'texto', h.texto) order by h.id), '[]') from (\n    select id, direcao, texto from app.historico where canal=${lit(canal)} and contato_id=${lit(contatoId)} and criado_em > now() - interval '24 hours' order by id desc limit 16) h) as historico,\n  (select coalesce(jsonb_agg(to_jsonb(e) order by e.data_evento), '[]') from app.eventos e where e.ativo) as eventos,\n  (select coalesce(jsonb_object_agg(chave, texto), '{}') from app.mensagens) as textos,\n  (select coalesce(jsonb_object_agg(chave, valor), '{}') from app.config) as config,\n  (select coalesce(jsonb_agg(p.valor_total), '[]') from app.pedidos p where p.forma = 'pix' and p.status = 'aguardando_comprovante'\n    and p.criado_em > now() - interval '48 hours') as pix_pendentes,\n  now() as agora`;\n}\n\n// Pix automático: pedidos esperando Pix, ids já tratados e o que precisa para montar as mensagens.\nfunction sqlPixCarregar(ids) {\n  const lista = ids.length ? ids.map(lit).join(', ') : 'null';\n  return `select\n  (select coalesce(jsonb_agg(to_jsonb(p) || jsonb_build_object('pix_auto', exists(select 1 from app.conversas c where c.canal = p.canal\n      and c.contato_id = p.contato_id and c.contexto->>'pedido_id' = p.id::text and c.contexto->>'pix_auto' = 'true')) order by p.id), '[]')\n    from app.pedidos p where p.forma = 'pix' and p.status = 'aguardando_comprovante' and p.criado_em > now() - interval '48 hours') as pedidos,\n  (select coalesce(jsonb_agg(r.id), '[]') from app.pix_recebidos r where r.id in (${lista})) as vistos,\n  (select coalesce(jsonb_agg(to_jsonb(e)), '[]') from app.eventos e) as eventos,\n  (select coalesce(jsonb_object_agg(chave, texto), '{}') from app.mensagens) as textos,\n  (select coalesce(jsonb_object_agg(chave, valor), '{}') from app.config) as config`;\n}\n\n// ── src/pix.js ──\n// Pix automático (Mercado Pago): o robô consulta os Pix que caíram na chave e confirma o pedido\n// que espera exatamente aquele valor. Sem taxa (Pix na chave de pessoa física) e sem CNPJ.\n// Valor repetido: o segundo pedido igual esperando paga 1 centavo a menos, o terceiro 2... nunca mais caro.\n\n\n\n\nconst PIX_JANELA_HORAS = 48; // pedido esperando há mais que isso não casa mais\nconst FOLGA_MS = 5 * 60 * 1000; // relógios diferentes: aceita Pix até 5 min \"antes\" do pedido\n\nconst centavos = (v) => Math.round(Number(v) * 100);\n\n// A festa usa o Pix automático? cfg.pix_auto = 'true', chave do MP cadastrada e, se pix_auto_eventos\n// tiver ids (\"15, 18\"), só nessas festas. Vazio = todas.\n// Em teste, pix_auto_contatos limita a alguns números (compara os 8 últimos dígitos: com ou sem o 9).\nfunction pixAutoAtivo(cfg = {}, eventoId, contato = '') {\n  if (String(cfg.pix_auto) !== 'true' || !String(cfg.pix_auto_chave ?? '').trim()) return false;\n  const ids = String(cfg.pix_auto_eventos ?? '').split(/[^\\d]+/).filter(Boolean).map(Number);\n  if (ids.length && !ids.includes(Number(eventoId))) return false;\n  const fim = (n) => String(n).replace(/\\D/g, '').slice(-8);\n  const contatos = String(cfg.pix_auto_contatos ?? '').split(/[,;\\s]+/).filter(Boolean);\n  return !contatos.length || contatos.some((n) => fim(n) && fim(n) === fim(contato));\n}\n\n// Valor que o cliente vai pagar: o total, ou 1 centavo a menos por pedido igual já esperando.\nfunction valorUnico(total, pendentes = []) {\n  const usados = new Set(pendentes.map(centavos));\n  let v = centavos(total);\n  while (usados.has(v) && v > 1) v -= 1;\n  return v / 100;\n}\n\n// pagamentos: resultados de /v1/payments/search; pedidos: {id, valor_total, criado_em, ...} esperando Pix;\n// vistos: ids de pagamento já tratados. Devolve os pagamentos novos, cada um com o pedido casado (ou null).\nfunction casarPix(pagamentos = [], pedidos = [], vistos = []) {\n  const ja = new Set(vistos.map(String));\n  const usados = new Set();\n  const novos = pagamentos\n    .filter((p) => p && p.payment_method_id === 'pix' && p.status === 'approved' && !ja.has(String(p.id)))\n    .sort((a, b) => new Date(a.date_approved ?? a.date_created) - new Date(b.date_approved ?? b.date_created));\n  return novos.map((p) => {\n    const quando = new Date(p.date_approved ?? p.date_created).getTime();\n    const v = centavos(p.transaction_amount);\n    const cand = pedidos.filter((o) => !usados.has(o.id) && centavos(o.valor_total) === v && new Date(o.criado_em).getTime() - FOLGA_MS <= quando);\n    const pedido = cand.length === 1 ? cand[0] : null; // dois iguais (não devia acontecer): não chuta\n    if (pedido) usados.add(pedido.id);\n    return { id: String(p.id), valor: v / 100, quando: new Date(quando).toISOString(), pedido, ambiguo: cand.length > 1 };\n  });\n}\n\n// Monta o SQL que grava tudo e as mensagens a enviar. d = {pedidos, eventos, textos, config, conversas}.\nfunction aplicarPix(casados, d) {\n  const textos = d.textos ?? {};\n  const cfg = d.config ?? {};\n  const atendente = String(cfg.atendente_nome ?? '').trim();\n  const evento = (id) => (d.eventos ?? []).find((e) => Number(e.id) === Number(id)) ?? null;\n  const sql = [];\n  const envios = [];\n  const avisos = [];\n  for (const x of casados) {\n    const p = x.pedido;\n    sql.push(`insert into app.pix_recebidos (id, valor, recebido_em, pedido_id) values (${lit(x.id)}, ${lit(x.valor)}, ${lit(x.quando)}, ${p ? Number(p.id) : 'null'}) on conflict do nothing`);\n    if (!p) {\n      // Valor errado: se só um cliente está esperando o Pix automático, quase certo que foi ele. Avisa os dois.\n      const quando = new Date(x.quando).getTime();\n      const esperando = (d.pedidos ?? []).filter((o) => o.pix_auto && new Date(o.criado_em).getTime() - FOLGA_MS <= quando);\n      const o = !x.ambiguo && esperando.length === 1 ? esperando[0] : null;\n      if (o) {\n        const texto = textoBot(textos, 'pix_valor_diferente', { atendente, valor: formatarPreco(x.valor), total: formatarPreco(o.valor_total) });\n        sql.push(`insert into app.historico (canal, contato_id, direcao, texto) values (${lit(o.canal)}, ${lit(o.contato_id)}, 'out', ${lit(texto)})`);\n        envios.push({ canal: o.canal, contato: o.contato_id, mensagens: [{ tipo: 'texto', texto }] });\n        avisos.push(textoBot(textos, 'admin_pix_valor_diferente', { valor: formatarPreco(x.valor), total: formatarPreco(o.valor_total), pedido_id: o.id, canal: o.canal, contato: o.contato_id }));\n      } else if ((d.pedidos ?? []).length || x.ambiguo) avisos.push(textoBot(textos, 'admin_pix_sem_pedido', { valor: formatarPreco(x.valor) }));\n      continue;\n    }\n    const e = evento(p.evento_id);\n    const vars = {\n      atendente, pedido_id: p.id, canal: p.canal, contato: p.contato_id, quantidade: p.quantidade,\n      evento: (e?.nome ?? '').trim() + (p.setor ? ` (${p.setor})` : ''), total: formatarPreco(p.valor_total),\n      ticketeira: ticketeira(e), item_telefone: p.canal === 'instagram' ? '\\n• Telefone com DDD' : '',\n    };\n    const texto = textoBot(textos, 'pix_confirmado', vars);\n    const comprovante = lit(`pix-mp:${x.id}`);\n    sql.push(`update app.pedidos set status='coletando_dados', comprovante_url=${comprovante}, atualizado_em=now() where id=${Number(p.id)} and status='aguardando_comprovante'`);\n    sql.push(`update app.conversas set estado='coletando_dados', atualizado_em=now() where canal=${lit(p.canal)} and contato_id=${lit(p.contato_id)} and estado='aguardando_comprovante' and (contexto->>'pedido_id')::int=${Number(p.id)}`);\n    sql.push(`insert into app.historico (canal, contato_id, direcao, texto) values (${lit(p.canal)}, ${lit(p.contato_id)}, 'out', ${lit(texto)})`);\n    envios.push({ canal: p.canal, contato: p.contato_id, mensagens: [{ tipo: 'texto', texto }] });\n    avisos.push(textoBot(textos, 'admin_pix_confirmado', vars));\n  }\n  // Um statement só (CTEs), como o core: o node Postgres roda tudo junto.\n  return { sql: sql.length ? `with ${sql.map((s, i) => `p${i} as (${s})`).join(',\\n')}\\nselect 1 as ok` : 'select 1 as ok', envios, avisos };\n}\n// ==== fim do código gerado ====\n\nconst d = $input.first().json;\nconst casados = casarPix($('SQL carregar').first().json.pagamentos, d.pedidos ?? [], d.vistos ?? []);\nif (!casados.length) return [];\nconst r = aplicarPix(casados, d);\nreturn [{ json: { ...r, admin: d.config?.admin_numero ?? null } }];\n"
+      },
+      "id": "727f61d4-cf80-2569-4d43-74c608318b60",
+      "position": [
+        1540,
+        300
+      ]
+    },
+    {
+      "name": "Gravar",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "={{ $json.sql }}",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "bfPostgres000001",
+          "name": "BF Postgres"
+        }
+      },
+      "id": "fcf1766a-8023-84d0-8181-b8a281d85951",
+      "position": [
+        1760,
+        300
+      ]
+    },
+    {
+      "name": "Mensagens",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const r = $('Casar').first().json;\nconst out = [];\nfor (const e of r.envios) {\n  if (e.canal === 'instagram') out.push({ json: { saida: 1, contato: e.contato, mensagens: e.mensagens } });\n  else out.push({ json: { saida: 0, numero: e.contato, mensagens: e.mensagens } });\n}\nif (r.admin && r.avisos.length) out.push({ json: { saida: 0, numero: r.admin, mensagens: r.avisos.map((texto) => ({ tipo: 'texto', texto })) } });\nreturn out;\n"
+      },
+      "id": "f4ea56e8-cf48-9694-ad33-a44bbf833c5b",
+      "position": [
+        1980,
+        300
+      ]
+    },
+    {
+      "name": "Destino",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.saida }}"
+      },
+      "id": "8e46d5fe-c6d8-156d-f352-b30d0e852649",
+      "position": [
+        2200,
+        300
+      ]
+    },
+    {
+      "name": "Enviar",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "bf06enviar000001",
+          "mode": "id"
+        },
+        "mode": "once",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "32d857a0-0cd7-bd2d-f917-8373bb64a7d8",
+      "position": [
+        2420,
+        300
+      ]
+    },
+    {
+      "name": "Enviar Instagram",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "value": "bf08enviarig0001",
+          "mode": "id"
+        },
+        "mode": "once",
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "id": "c2bcca35-2afa-7c74-ff72-cc4630f174ed",
+      "position": [
+        2640,
+        300
+      ]
+    }
+  ],
+  "connections": {
+    "A cada minuto": {
+      "main": [
+        [
+          {
+            "node": "Ligado?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ligado?": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Consultar?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar?": {
+      "main": [
+        [
+          {
+            "node": "Mercado Pago",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mercado Pago": {
+      "main": [
+        [
+          {
+            "node": "SQL carregar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "SQL carregar": {
+      "main": [
+        [
+          {
+            "node": "Carregar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Carregar": {
+      "main": [
+        [
+          {
+            "node": "Casar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Casar": {
+      "main": [
+        [
+          {
+            "node": "Gravar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar": {
+      "main": [
+        [
+          {
+            "node": "Mensagens",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mensagens": {
+      "main": [
+        [
+          {
+            "node": "Destino",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Destino": {
+      "main": [
+        [
+          {
+            "node": "Enviar",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Enviar Instagram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Bahia",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "bf99erros0000001"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true
+  },
+  "tags": []
+}
