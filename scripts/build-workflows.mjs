@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { TEXTOS_PADRAO } from '../src/templates.js';
 import { lit } from '../src/sql.js';
 import { sqlAgendaVencida } from '../src/agenda.js';
+import { API_INFINITEPAY as API_INFINITEPAY_N8N } from '../src/cartao.js';
 
 const RAIZ = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ler = (p) => readFileSync(join(RAIZ, p), 'utf8');
@@ -56,6 +57,7 @@ export const W = {
   agenda: 'bf01agenda000001', whatsapp: 'bf02whatsapp0001', instagram: 'bf03instagram001',
   core: 'bf04core00000001', admin: 'bf05admin0000001', enviar: 'bf06enviar000001', erros: 'bf99erros0000001',
   instagramMeta: 'bf07instagram002', enviarIg: 'bf08enviarig0001', pix: 'bf09pixmp0000001',
+  cartao: 'bf10cartaoinf001',
 };
 
 function workflow(id, name, nodes, ligacoes, { erro = true } = {}) {
@@ -454,6 +456,46 @@ return out;`),
   ['Destino', 'Enviar', 0], ['Destino', 'Enviar Instagram', 1],
 ]);
 
+// ── Cartão parcelado (InfinitePay): gera o link dos pedidos novos e confere os avisos de pagamento ──
+// O aviso da InfinitePay chega no painel (/pagamento/infinitepay/<segredo>), que só anota em app.cartao_links;
+// daqui o robô confere em /payment_check (o aviso não tem assinatura) e só então confirma o pedido.
+const cartao = workflow(W.cartao, '10 · Cartão parcelado (InfinitePay)', [
+  { name: 'A cada 15 s', type: 'n8n-nodes-base.scheduleTrigger', typeVersion: 1.2, parameters: { rule: { interval: [{ field: 'seconds', secondsInterval: 15 }] } } },
+  // Só uma consulta ao banco (sem IA, sem custo); a InfinitePay só é chamada quando tem o que fazer.
+  code('SQL', ['cartao'], `return [{ json: { sql: sqlCartaoCarregar() } }];`),
+  pg('Carregar'),
+  code('Planejar', ['cartao'], `
+const d = $input.first().json;
+const planos = planejarCartao(d, $env.INFINITEPAY_WEBHOOK_URL || null, !!$env.INFINITEPAY_API_KEY);
+return planos.map((p) => ({ json: p }));`),
+  { name: 'InfinitePay', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2,
+    // A chave liga as opções do link (a trava do repasse das taxas ao comprador).
+    parameters: { method: 'POST', url: `=${API_INFINITEPAY_N8N}/{{ $json.rota }}`, sendHeaders: true, headerParameters: { parameters: [{ name: "={{ $env.INFINITEPAY_API_KEY ? 'X-Api-Key' : 'X-BF-Origem' }}", value: "={{ $env.INFINITEPAY_API_KEY || 'bf-tickets' }}" }] }, sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.body) }}', options: { timeout: 20000, response: { response: { neverError: true } } } },
+    onError: 'continueRegularOutput', retryOnFail: true, maxTries: 2, waitBetweenTries: 3000 },
+  code('Aplicar', ['cartao'], `
+const planos = $('Planejar').all().map((i) => i.json);
+const respostas = $input.all().map((i) => i.json);
+const d = $('Carregar').first().json;
+const r = aplicarCartao(planos, respostas, d);
+return [{ json: { ...r, admin: d.config?.admin_numero ?? null } }];`),
+  pg('Gravar'),
+  code('Mensagens', [], `
+const r = $('Aplicar').first().json;
+const out = [];
+for (const e of r.envios) {
+  if (e.canal === 'instagram') out.push({ json: { saida: 1, contato: e.contato, mensagens: e.mensagens } });
+  else out.push({ json: { saida: 0, numero: e.contato, mensagens: e.mensagens } });
+}
+if (r.admin && r.avisos.length) out.push({ json: { saida: 0, numero: r.admin, mensagens: r.avisos.map((texto) => ({ tipo: 'texto', texto })) } });
+return out;`),
+  rota('Destino', 2),
+  executar('Enviar', W.enviar),
+  executar('Enviar Instagram', W.enviarIg),
+], [
+  ['A cada 15 s', 'SQL'], ['SQL', 'Carregar'], ['Carregar', 'Planejar'], ['Planejar', 'InfinitePay'], ['InfinitePay', 'Aplicar'],
+  ['Aplicar', 'Gravar'], ['Gravar', 'Mensagens'], ['Mensagens', 'Destino'], ['Destino', 'Enviar', 0], ['Destino', 'Enviar Instagram', 1],
+]);
+
 const erros = workflow(W.erros, '99 · Alerta de erro', [
   { name: 'Erro', type: 'n8n-nodes-base.errorTrigger', typeVersion: 1, parameters: {} },
   code('Mensagem', ['cpf'], `
@@ -472,7 +514,7 @@ const arquivos = {
   '01-agenda.json': agenda, '02-entrada-whatsapp.json': whatsapp, '03-entrada-instagram.json': instagram,
   '04-core.json': core, '05-admin.json': admin, '06-enviar.json': enviar, '99-erros.json': erros,
   '07-entrada-instagram-meta.json': instagramMeta, '08-enviar-instagram.json': enviarIg,
-  '09-pix-mercadopago.json': pix,
+  '09-pix-mercadopago.json': pix, '10-cartao-infinitepay.json': cartao,
 };
 mkdirSync(join(RAIZ, 'n8n/workflows'), { recursive: true });
 for (const [nome, wf] of Object.entries(arquivos)) writeFileSync(join(RAIZ, 'n8n/workflows', nome), JSON.stringify(wf, null, 2) + '\n');

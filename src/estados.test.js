@@ -118,6 +118,22 @@ test('festa com dois links manda cartão e Pix sem taxa', () => {
   assert.match(m[4].texto, /Qualquer dúvida/);
 });
 
+test('cartão parcelado: 3ª opção só para o número em teste, pedido de cartão e espera do link', () => {
+  const config = { ...CONFIG, parcelado_auto: 'true', infinitepay_handle: '$bf-teste', infinitepay_chave_ok: 'true', parcelado_contatos: '5571999990000' };
+  const s = conversa(['quero 2 ingressos pro pagode', '3'], { config });
+  assert.match(textos(s[0]), /3 - Parcelado em até 12x/);
+  assert.equal(s[1].estado, 'aguardando_cartao');
+  assert.deepEqual(s[1].efeitos.novoPedido, { evento_id: 2, quantidade: 2, valor_total: 120, forma: 'cartao', status: 'aguardando_comprovante' });
+  assert.match(textos(s[1]), /gerando seu link de pagamento de R\$ 120,00/);
+  // outro número: pergunta antiga, sem a 3ª opção
+  const outro = conversa(['quero 2 ingressos pro pagode'], { config: { ...config, parcelado_contatos: '5571888887777' } });
+  assert.doesNotMatch(textos(outro[0]), /Parcelado/);
+  // "parcelado" escrito também vale; enquanto espera, lembra do link
+  const s2 = conversa(['quero 2 ingressos pro pagode', 'quero parcelar em 10x', 'e ai?'], { config });
+  assert.equal(s2[1].estado, 'aguardando_cartao');
+  assert.match(textos(s2[2]), /link de pagamento tá aqui em cima/);
+});
+
 test('evento único pula escolhendo_evento', () => {
   const s = conversa(['quero comprar ingresso'], { eventos: [EVENTOS[0]] });
   assert.equal(s[0].estado, 'escolhendo_qtd');

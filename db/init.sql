@@ -151,3 +151,12 @@ insert into agenda (horario, texto, evento_id, enviar_grupo, lembrete_story) val
 
 -- Pix automático (Mercado Pago): pagamentos já tratados
 create table if not exists app.pix_recebidos (id text primary key, valor numeric(10,2) not null, recebido_em timestamptz, pedido_id integer references app.pedidos(id), criado_em timestamptz not null default now());
+
+-- Cartão parcelado (InfinitePay): link de cada pedido de cartão e o aviso de pagamento (src/cartao.js)
+create table if not exists app.cartao_links (
+  pedido_id integer primary key references app.pedidos(id),
+  order_nsu text not null unique,
+  url text, erro text,
+  aviso jsonb, aviso_em timestamptz, transaction_nsu text, slug text, checado_em timestamptz,
+  pago_em timestamptz, valor_pago numeric(10,2), parcelas integer,
+  criado_em timestamptz not null default now());

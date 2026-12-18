@@ -1,7 +1,8 @@
 // API + arquivos do painel (uma porta, Node puro + pg). Tudo atrás de Basic Auth, menos /saude, /img/
-// e /meta/instagram (webhook da Meta, protegido pela assinatura do app).
+// /meta/instagram (webhook da Meta, protegido pela assinatura do app) e /pagamento/infinitepay/<segredo>.
 // Lê o Postgres direto; aprovar/recusar passa pelo n8n (05-admin) para avisar o cliente com o mesmo texto do bot.
 import http from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import pg from 'pg';
@@ -404,10 +405,35 @@ async function webhookMeta(req, url, res) {
   }
 }
 
+// InfinitePay (cartão parcelado): o aviso de pagamento chega em /pagamento/infinitepay/<segredo>. O aviso não
+// tem assinatura: o segredo no caminho barra chamada solta, e o n8n (10-cartao) ainda confere na InfinitePay
+// (/payment_check) antes de confirmar. Aqui só anota em app.cartao_links; responde 200 rápido como pedem.
+const iguais = (a, b) => { const x = Buffer.from(String(a)); const y = Buffer.from(String(b)); return x.length === y.length && timingSafeEqual(x, y); };
+async function webhookInfinitePay(req, url, res) {
+  const segredo = decodeURIComponent(url.pathname.slice('/pagamento/infinitepay/'.length));
+  if (!E.INFINITEPAY_WEBHOOK_TOKEN || !iguais(segredo, E.INFINITEPAY_WEBHOOK_TOKEN)) return res.writeHead(404).end();
+  if (req.method !== 'POST') return res.writeHead(405).end();
+  let corpo;
+  try { corpo = JSON.parse((await lerBruto(req)).toString('utf8')); } catch { return res.writeHead(400).end(); }
+  const nsu = String(corpo?.order_nsu ?? '');
+  if (!/^bf-\d+$/.test(nsu)) return res.writeHead(200).end('ok'); // não é pedido do robô
+  try {
+    await q(`update app.cartao_links set aviso=$2::jsonb, aviso_em=now(),
+        transaction_nsu=coalesce($3, transaction_nsu), slug=coalesce($4, slug)
+      where order_nsu=$1 and pago_em is null`,
+    [nsu, JSON.stringify(corpo), corpo.transaction_nsu ? String(corpo.transaction_nsu) : null, corpo.invoice_slug ? String(corpo.invoice_slug) : null]);
+    res.writeHead(200).end('ok');
+  } catch (e) {
+    console.error('pagamento/infinitepay:', e.message);
+    res.writeHead(500).end(); // a InfinitePay tenta de novo
+  }
+}
+
 export const servidor = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/saude') return res.writeHead(200).end('ok');
   if (url.pathname === '/meta/instagram') return webhookMeta(req, url, res);
+  if (url.pathname.startsWith('/pagamento/infinitepay/')) return webhookInfinitePay(req, url, res);
   const img = req.method === 'GET' && url.pathname.match(IMG);
   if (img) return servirImagem(img[1], res);
   if (!autorizado(req.headers.authorization, E.PAINEL_USUARIO, E.PAINEL_SENHA)) {

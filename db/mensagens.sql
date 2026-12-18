@@ -14,7 +14,27 @@ Quantos ingressos você quer?'),
   ('qtd_invalida', 'Me diz só a quantidade de ingressos, de 1 a {max} 😉'),
   ('escolher_pagamento', 'Fechado: {quantidade}x {evento} = {total}.
 Como prefere pagar: no link (cartão) ou no Pix?'),
+  ('escolher_pagamento_parcelado', 'Fechado: {quantidade}x {evento} = {total}.
+Como prefere pagar?
+
+1 - No link da {ticketeira} (cartão)
+2 - No Pix
+3 - Parcelado em até 12x no cartão, pelo nosso link de pagamento (sem a taxa da {ticketeira}; os juros do parcelamento ficam por sua conta)'),
+  ('cartao_gerando', 'Show! Tô gerando seu link de pagamento de {total}, chega aqui em instantes 💳'),
+  ('cartao_link', 'Prontinho! Aqui seu link pra pagar {total} no cartão, em até 12x 👇
+Assim que o pagamento cair eu te aviso por aqui 😉'),
+  ('lembrar_cartao', 'Seu link de pagamento tá aqui em cima 👆 Assim que o pagamento cair eu te aviso na hora 😉'),
+  ('cartao_link_erro', 'Tive um probleminha pra gerar seu link 😕 Já chamei o pessoal aqui, te mandam rapidinho!'),
+  ('cartao_confirmado', 'Pagamento no cartão recebido, valeu! ✅
+Pra emitir seu ingresso, me manda numa mensagem só:
+
+• Nome completo
+• CPF
+• E-mail da sua conta na {ticketeira}{item_telefone}
+
+⚠️ O ingresso chega pela {ticketeira}, então usa o mesmo e-mail da sua conta lá, tá?'),
   ('enviar_link', 'Show! Aqui o link oficial pra você garantir o seu 👇'),
+  ('link_pix_sem_taxa', 'E se preferir, esse é o link do avulso no Pix, sem taxa 💸👇'),
   ('link_fim', 'Qualquer dúvida é só chamar 😉'),
   ('resumo_pix', 'Fechou! Seu pedido:
 🎟 {evento}
@@ -89,6 +109,15 @@ Pode mandar o número ou o nome.'),
 {quantidade}x {evento} = {total}
 
 Ainda faltam os dados do cliente. O aviso pra aprovar chega em seguida.'),
+  ('admin_cartao_confirmado', '💳 Cartão confirmado sozinho (InfinitePay) — pedido #{pedido_id}
+{canal} · {contato}
+{quantidade}x {evento} = {total} ({parcelas}x; cliente pagou {valor_pago} com juros)
+
+Ainda faltam os dados do cliente. O aviso pra aprovar chega em seguida.'),
+  ('admin_cartao_erro', '⚠️ Não consegui gerar o link da InfinitePay do pedido #{pedido_id} ({canal} · {contato}, {total}).
+Motivo: {motivo}
+Manda o link na mão pra ele.'),
+  ('admin_cartao_valor_diferente', '⚠️ A InfinitePay diz que o pedido #{pedido_id} foi pago, mas a cobrança foi de {valor} e o pedido é de {total}. O pedido NÃO foi confirmado: confere no app.'),
   ('admin_pix_confirmado', '💸 Pix confirmado sozinho (Mercado Pago) — pedido #{pedido_id}
 {canal} · {contato}
 {quantidade}x {evento} = {total}

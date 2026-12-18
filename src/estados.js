@@ -8,12 +8,13 @@ import { atalhos, intencaoGlobal, opcaoMenu, opcaoFalada, extrairQuantidade, ach
 import { ATENDENTE_PADRAO } from './redacao.js';
 import { validarEmail, formatarCpf, mascararCpf, extrairDados } from './cpf.js';
 import { pixAutoAtivo, valorUnico } from './pix.js';
+import { parceladoAtivo } from './cartao.js';
 
 export const MAX_QTD = 10;
 const CONFIANCA_MIN = 0.6;
 const EXPIRA_MS = 24 * 3600 * 1000;
 const PRECISA_LLM = Symbol('precisa_llm');
-const ESTADOS_COM_PEDIDO = ['aguardando_comprovante', 'coletando_dados'];
+const ESTADOS_COM_PEDIDO = ['aguardando_comprovante', 'aguardando_cartao', 'coletando_dados'];
 const ESTADOS_ANTIGOS = ['coletando_nome', 'coletando_cpf', 'coletando_email']; // viraram coletando_dados
 
 export function processar(ctx, respostaLLM) {
@@ -79,6 +80,9 @@ function executar(ctx, respostaLLM) {
   };
   const querTelefone = ctx.canal === 'instagram'; // no WhatsApp o telefone é o próprio número
   const lembrarPix = () => (c.pix_auto ? msg('lembrar_pix_auto', { total_pix: formatarPreco(c.total) }) : msg('lembrar_comprovante'));
+  // Com o cartão parcelado (InfinitePay) ligado, a pergunta do pagamento ganha a 3ª opção.
+  const parcelado = () => parceladoAtivo(cfg, c.evento_id, contato);
+  const pedirPagamento = () => msg(parcelado() ? 'escolher_pagamento_parcelado' : 'escolher_pagamento', vPedido());
 
   // ── ações reutilizáveis ──
   const humano = () => {
@@ -117,8 +121,9 @@ function executar(ctx, respostaLLM) {
     if (estado === 'escolhendo_evento') msg('escolher_evento', { lista_eventos: listaEventos(eventos) });
     else if (estado === 'escolhendo_setor') pedirSetor(e);
     else if (estado === 'escolhendo_qtd') pedirQtd(e);
-    else if (estado === 'escolhendo_pagamento') msg('escolher_pagamento', vPedido());
+    else if (estado === 'escolhendo_pagamento') pedirPagamento();
     else if (estado === 'aguardando_comprovante') lembrarPix();
+    else if (estado === 'aguardando_cartao') msg('lembrar_cartao');
     else if (estado === 'inicio') boasVindas();
   };
   const falha = () => {
@@ -204,7 +209,7 @@ function executar(ctx, respostaLLM) {
     c.lote = nomeLote(loteAtual(e, agora)) || undefined;
     delete c.quantidade_pedida;
     estado = 'escolhendo_pagamento';
-    msg('escolher_pagamento', vPedido());
+    pedirPagamento();
   };
   const iniciarVenda = (eventoId) => {
     estado = 'venda_coletando';
@@ -307,7 +312,14 @@ function executar(ctx, respostaLLM) {
       const n = normalizar(t);
       const op = opcaoMenu(t);
       const e = evento(c.evento_id);
-      if (op === 2 || /\bpix\b/.test(n)) {
+      if (parcelado() && (op === 3 || /\b(parcel\w*|vezes|\d{1,2} ?x)\b/.test(n))) {
+        // Cartão parcelado: o pedido nasce agora; o 10 (InfinitePay) gera o link em segundos e manda no privado.
+        efeitos.novoPedido = { evento_id: e.id, quantidade: c.quantidade, valor_total: c.total, forma: 'cartao', status: 'aguardando_comprovante', ...(c.setor && { setor: c.setor }), ...(c.lote && { lote: c.lote }) };
+        estado = 'aguardando_cartao';
+        c.falhas = 0;
+        delete c.pix_auto;
+        msg('cartao_gerando', vPedido());
+      } else if (op === 2 || /\bpix\b/.test(n)) {
         // Pix automático: valor único entre os pedidos esperando (1 centavo a menos se repetir).
         const auto = pixAutoAtivo(cfg, e.id, contato);
         if (auto) { c.total = valorUnico(c.total, ctx.pix_pendentes ?? []); c.pix_auto = true; } else delete c.pix_auto;
@@ -342,6 +354,11 @@ function executar(ctx, respostaLLM) {
     case 'aguardando_comprovante': {
       const a = atalhos(t, eventos);
       if (!(a && ['duvida_evento', 'vender'].includes(a.intencao) && tratarIntencao(a))) lembrarPix();
+      break;
+    }
+    case 'aguardando_cartao': {
+      const a = atalhos(t, eventos);
+      if (!(a && ['duvida_evento', 'vender'].includes(a.intencao) && tratarIntencao(a))) msg('lembrar_cartao');
       break;
     }
     case 'coletando_dados': {
