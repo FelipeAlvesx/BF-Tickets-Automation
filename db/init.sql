@@ -18,6 +18,7 @@ create table eventos (
   data_evento timestamptz not null,
   local text,
   link_compra text,
+  link_pix_sem_taxa text,     -- segundo link da ticketeira (avulso no Pix, sem taxa); a Ana manda junto com o link_compra
   preco numeric(10,2) not null default 0,
   imagem_url text,
   ticketeira text,            -- ticketeira de origem (Ticketmaker, Ingresse...): o cliente manda o e-mail da conta dele lá

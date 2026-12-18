@@ -326,6 +326,10 @@ function executar(ctx, respostaLLM) {
       } else if (op === 1 || /\b(link|cartao|credito|site)\b/.test(n)) {
         msg('enviar_link');
         fixa(e.link_compra, 'link de compra');
+        if (e.link_pix_sem_taxa) {
+          msg('link_pix_sem_taxa');
+          fixa(e.link_pix_sem_taxa, 'link Pix sem taxa');
+        }
         msg('link_fim');
         estado = 'inicio';
         c = {};

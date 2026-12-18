@@ -103,6 +103,19 @@ test('fluxo link termina e volta ao início', () => {
   assert.equal(s[1].estado, 'inicio');
   assert.equal(s[1].mensagens[1].texto, 'https://bf.example/pagode');
   assert.deepEqual(s[1].contexto, {});
+  assert.equal(s[1].mensagens.length, 3); // sem link do Pix sem taxa: só cartão
+});
+
+test('festa com dois links manda cartão e Pix sem taxa', () => {
+  const eventos = [{ ...EVENTOS[1], link_pix_sem_taxa: 'https://bf.example/pagode-pix' }, EVENTOS[0]];
+  const s = conversa(['quero 2 ingressos pro pagode', 'cartao'], { eventos });
+  assert.equal(s[1].estado, 'inicio');
+  const m = s[1].mensagens;
+  assert.equal(m[1].texto, 'https://bf.example/pagode');
+  assert.match(m[2].texto, /Pix, sem taxa/);
+  assert.equal(m[3].texto, 'https://bf.example/pagode-pix');
+  assert.equal(m[3].fixa, 'link Pix sem taxa');
+  assert.match(m[4].texto, /Qualquer dúvida/);
 });
 
 test('evento único pula escolhendo_evento', () => {

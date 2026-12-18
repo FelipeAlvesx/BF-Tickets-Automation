@@ -12,6 +12,7 @@ export const TEXTOS_PADRAO = {
   qtd_invalida: 'Me diz só a quantidade de ingressos, de 1 a {max} 😉',
   escolher_pagamento: 'Fechado: {quantidade}x {evento} = {total}.\nComo prefere pagar: no link (cartão) ou no Pix?',
   enviar_link: 'Show! Aqui o link oficial pra você garantir o seu 👇',
+  link_pix_sem_taxa: 'E se preferir, esse é o link do avulso no Pix, sem taxa 💸👇',
   link_fim: 'Qualquer dúvida é só chamar 😉',
   resumo_pix: 'Fechou! Seu pedido:\n🎟 {evento}\n🔢 {quantidade} ingresso(s)\n💰 Total: {total}\n\nA chave Pix vai aqui embaixo 👇',
   pix_instrucao: 'Tá no nome de {pix_titular} ({pix_banco}).\nAssim que pagar, me manda o comprovante por aqui (foto ou print) 😉',
