@@ -20,7 +20,11 @@ test('corpo do link: valor em centavos, handle sem $, webhook e telefone', () =>
   const b = corpoLink(PEDIDO, EVENTOS[0], CFG, 'https://x/pagamento/infinitepay/seg');
   assert.equal(b.handle, 'bf-teste');
   assert.equal(b.order_nsu, 'bf-31');
-  assert.deepEqual(b.items, [{ quantity: 1, price: 20000, description: '1x Oboé de Carnaval (Pista) · pedido #31' }]);
+  assert.deepEqual(b.items, [{ quantity: 1, price: 20000, description: '🎟 1 ingresso · Oboé de Carnaval (Pista) · BF Tickets · pedido #31' }]);
+  assert.equal(b.redirect_url, undefined); // sem robo_numero, sem volta pro zap
+  const z = corpoLink({ ...PEDIDO, quantidade: 2 }, EVENTOS[0], { ...CFG, robo_numero: '+55 71 8129-2892' }, null);
+  assert.match(z.items[0].description, /^🎟 2 ingressos · /);
+  assert.equal(z.redirect_url, `https://wa.me/557181292892?text=${encodeURIComponent('Paguei o pedido #31 💳')}`);
   assert.equal(b.webhook_url, 'https://x/pagamento/infinitepay/seg');
   assert.deepEqual(b.customer, { phone_number: '+5571999990000' });
   assert.deepEqual(b.options, { assured_installments: 0, single_payment: true }); // trava: taxas com o comprador

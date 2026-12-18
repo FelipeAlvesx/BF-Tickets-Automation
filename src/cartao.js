@@ -37,13 +37,22 @@ export const orderNsu = (pedidoId) => `bf-${Number(pedidoId)}`;
 
 const nomeEvento = (p, e) => (e?.nome ?? '').trim() + (p.setor ? ` (${p.setor})` : '');
 
+// O que o comprador lê na página de pagamento: "🎟 2 ingressos · Oboé de Carnaval (Pista) · BF Tickets · pedido #31".
+export const descricaoLink = (p, e) => {
+  const q = Number(p.quantidade) || 1;
+  return `🎟 ${q} ingresso${q > 1 ? 's' : ''} · ${nomeEvento(p, e)} · BF Tickets · pedido #${p.id}`.slice(0, 120);
+};
+
 // Corpo de POST /links. Um item só com o total do pedido (centavosCartao): assim o valor bate com o que a Ana disse.
 export function corpoLink(p, e, cfg, webhookUrl, comChave = true) {
   const corpo = {
     handle: handle(cfg),
     order_nsu: orderNsu(p.id),
-    items: [{ quantity: 1, price: centavosCartao(p.valor_total), description: `${p.quantidade}x ${nomeEvento(p, e)} · pedido #${p.id}`.slice(0, 120) }],
+    items: [{ quantity: 1, price: centavosCartao(p.valor_total), description: descricaoLink(p, e) }],
   };
+  // Depois de pagar, o cliente volta para a conversa com a Ana (WhatsApp do robô, config robo_numero).
+  const robo = String(cfg.robo_numero ?? '').replace(/\D/g, '');
+  if (p.canal === 'whatsapp' && robo) corpo.redirect_url = `https://wa.me/${robo}?text=${encodeURIComponent(`Paguei o pedido #${p.id} 💳`)}`;
   // Trava: nenhuma parcela por conta da BF (taxas repassadas ao comprador); um link só, um pagamento só.
   // Essas opções exigem a chave; sem ela vale o padrão da conta (Repassar todas as taxas).
   if (comChave) corpo.options = { assured_installments: 0, single_payment: true };
