@@ -58,9 +58,8 @@ export function corpoLink(p, e, cfg, webhookUrl, comChave = true) {
   // Sem a etapa de endereço (ingresso não tem entrega): a página fica mais curta.
   if (comChave) corpo.options = { assured_installments: 0, single_payment: true, require_delivery_address: false };
   if (webhookUrl) corpo.webhook_url = webhookUrl;
-  // Só o telefone (WhatsApp) vai preenchido. O nome NÃO: na página ele fica travado e o cliente não corrige
-  // (visto pelo Guilherme no iPhone em 18/12/2026), e o nome do perfil às vezes é apelido.
-  if (p.canal === 'whatsapp' && /^\d{12,13}$/.test(String(p.contato_id))) corpo.customer = { phone_number: `+${p.contato_id}` };
+  // Nada do cliente vai preenchido (customer): na página o campo fica travado e o cliente não corrige
+  // (visto pelo Guilherme no iPhone em 18/12/2026). Decisão dele: deixar tudo para o cliente digitar.
   return corpo;
 }
 

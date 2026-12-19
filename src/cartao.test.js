@@ -26,10 +26,10 @@ test('corpo do link: valor em centavos, handle sem $, webhook e telefone', () =>
   assert.match(z.items[0].description, /^🎟 2 ingressos · /);
   assert.equal(z.redirect_url, `https://wa.me/557181292892?text=${encodeURIComponent('Paguei o pedido #31 💳')}`);
   assert.equal(b.webhook_url, 'https://x/pagamento/infinitepay/seg');
-  assert.deepEqual(b.customer, { phone_number: '+5571999990000' });
+  assert.equal(b.customer, undefined); // nada preenchido (fica travado na página)
   assert.deepEqual(b.options, { assured_installments: 0, single_payment: true, require_delivery_address: false }); // trava + sem endereço
   // nome nunca vai preenchido (fica travado na página)
-  assert.deepEqual(corpoLink({ ...PEDIDO, nome_contato: 'Ana Paula' }, EVENTOS[0], CFG, null).customer, { phone_number: '+5571999990000' });
+  assert.equal(corpoLink({ ...PEDIDO, nome_contato: 'Ana Paula' }, EVENTOS[0], CFG, null).customer, undefined);
   assert.equal(corpoLink({ ...PEDIDO, canal: 'instagram', contato_id: '99', nome_contato: 'Bruno' }, EVENTOS[0], CFG, null).customer, undefined);
 });
 
