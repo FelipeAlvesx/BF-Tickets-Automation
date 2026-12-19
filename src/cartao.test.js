@@ -28,10 +28,9 @@ test('corpo do link: valor em centavos, handle sem $, webhook e telefone', () =>
   assert.equal(b.webhook_url, 'https://x/pagamento/infinitepay/seg');
   assert.deepEqual(b.customer, { phone_number: '+5571999990000' });
   assert.deepEqual(b.options, { assured_installments: 0, single_payment: true, require_delivery_address: false }); // trava + sem endereço
-  const n = corpoLink({ ...PEDIDO, nome_contato: 'Ana Paula' }, EVENTOS[0], CFG, null);
-  assert.deepEqual(n.customer, { name: 'Ana Paula', phone_number: '+5571999990000' });
-  assert.deepEqual(corpoLink({ ...PEDIDO, nome_contato: '🔥 Ana 🔥' }, EVENTOS[0], CFG, null).customer, { phone_number: '+5571999990000' });
-  assert.deepEqual(corpoLink({ ...PEDIDO, canal: 'instagram', contato_id: '99', nome_contato: 'Bruno' }, EVENTOS[0], CFG, null).customer, { name: 'Bruno' });
+  // nome nunca vai preenchido (fica travado na página)
+  assert.deepEqual(corpoLink({ ...PEDIDO, nome_contato: 'Ana Paula' }, EVENTOS[0], CFG, null).customer, { phone_number: '+5571999990000' });
+  assert.equal(corpoLink({ ...PEDIDO, canal: 'instagram', contato_id: '99', nome_contato: 'Bruno' }, EVENTOS[0], CFG, null).customer, undefined);
 });
 
 test('urlDaResposta acha a URL com nomes diferentes', () => {

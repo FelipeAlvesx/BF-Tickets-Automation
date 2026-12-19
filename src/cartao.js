@@ -43,12 +43,6 @@ export const descricaoLink = (p, e) => {
   return `🎟 ${q} ingresso${q > 1 ? 's' : ''} · ${nomeEvento(p, e)} · BF Tickets · pedido #${p.id}`.slice(0, 120);
 };
 
-// Nome do perfil vira nome do comprador só sem emoji/símbolo e com pelo menos 2 letras ("Ana Paula" sim, "🔥" não).
-export const nomeCliente = (s) => {
-  const n = String(s ?? '').replace(/\s+/g, ' ').trim();
-  return n.length >= 2 && n.length <= 80 && /^[\p{L}][\p{L} .'-]*$/u.test(n) ? n : null;
-};
-
 // Corpo de POST /links. Um item só com o total do pedido (centavosCartao): assim o valor bate com o que a Ana disse.
 export function corpoLink(p, e, cfg, webhookUrl, comChave = true) {
   const corpo = {
@@ -64,12 +58,9 @@ export function corpoLink(p, e, cfg, webhookUrl, comChave = true) {
   // Sem a etapa de endereço (ingresso não tem entrega): a página fica mais curta.
   if (comChave) corpo.options = { assured_installments: 0, single_payment: true, require_delivery_address: false };
   if (webhookUrl) corpo.webhook_url = webhookUrl;
-  // Contato já preenchido na página: telefone (WhatsApp) e nome (o do pedido ou o do perfil, só se parecer nome).
-  const cliente = {};
-  const nome = nomeCliente(p.nome) || nomeCliente(p.nome_contato);
-  if (nome) cliente.name = nome;
-  if (p.canal === 'whatsapp' && /^\d{12,13}$/.test(String(p.contato_id))) cliente.phone_number = `+${p.contato_id}`;
-  if (Object.keys(cliente).length) corpo.customer = cliente;
+  // Só o telefone (WhatsApp) vai preenchido. O nome NÃO: na página ele fica travado e o cliente não corrige
+  // (visto pelo Guilherme no iPhone em 18/12/2026), e o nome do perfil às vezes é apelido.
+  if (p.canal === 'whatsapp' && /^\d{12,13}$/.test(String(p.contato_id))) corpo.customer = { phone_number: `+${p.contato_id}` };
   return corpo;
 }
 
@@ -169,8 +160,7 @@ export function aplicarCartao(planos, respostas, d) {
 // Pedidos de cartão ainda sem link, avisos de pagamento ainda não conferidos e o que monta as mensagens.
 export function sqlCartaoCarregar() {
   return `select
-  (select coalesce(jsonb_agg(to_jsonb(p) || jsonb_build_object('nome_contato',
-      (select c.nome from app.conversas c where c.canal = p.canal and c.contato_id = p.contato_id limit 1)) order by p.id), '[]') from app.pedidos p
+  (select coalesce(jsonb_agg(to_jsonb(p) order by p.id), '[]') from app.pedidos p
     where p.forma = 'cartao' and p.status = 'aguardando_comprovante' and p.criado_em > now() - interval '${CARTAO_JANELA_HORAS} hours'
       and not exists (select 1 from app.cartao_links l where l.pedido_id = p.id)) as novos,
   (select coalesce(jsonb_agg(to_jsonb(l) || jsonb_build_object('pedido', to_jsonb(p)) order by l.pedido_id), '[]')
