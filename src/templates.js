@@ -13,7 +13,7 @@ export const TEXTOS_PADRAO = {
   escolher_pagamento: 'Fechado: {quantidade}x {evento} = {total}.\nComo prefere pagar: no link (cartão) ou no Pix?',
   escolher_pagamento_parcelado: 'Fechado: {quantidade}x {evento} = {total}.\nComo prefere pagar?\n\n1 - No link da {ticketeira} (cartão)\n2 - No Pix\n3 - Parcelado em até 12x no cartão, pelo nosso link de pagamento (sem a taxa da {ticketeira}; os juros do parcelamento ficam por sua conta)',
   cartao_gerando: 'Show! Tô gerando seu link de pagamento de {total}, chega aqui em instantes 💳',
-  cartao_link: 'Prontinho! Aqui seu link pra pagar {total} no cartão, em até 12x 👇\nAssim que o pagamento cair eu te aviso por aqui 😉',
+  cartao_link: 'Prontinho! Aqui seu link pra pagar {total} no cartão, em até 12x 👇\nÉ o link oficial da InfinitePay, em nome de Guilherme Santos Seixas, um dos donos da BF Tickets 🔒\nAssim que o pagamento cair eu te aviso por aqui 😉',
   lembrar_cartao: 'Seu link de pagamento tá aqui em cima 👆 Assim que o pagamento cair eu te aviso na hora 😉',
   cartao_link_erro: 'Tive um probleminha pra gerar seu link 😕 Já chamei o pessoal aqui, te mandam rapidinho!',
   cartao_confirmado: 'Pagamento no cartão recebido, valeu! ✅\nPra emitir seu ingresso, me manda numa mensagem só:\n\n• Nome completo\n• CPF\n• E-mail da sua conta na {ticketeira}{item_telefone}\n\n⚠️ O ingresso chega pela {ticketeira}, então usa o mesmo e-mail da sua conta lá, tá?',

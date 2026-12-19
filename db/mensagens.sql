@@ -22,6 +22,7 @@ Como prefere pagar?
 3 - Parcelado em até 12x no cartão, pelo nosso link de pagamento (sem a taxa da {ticketeira}; os juros do parcelamento ficam por sua conta)'),
   ('cartao_gerando', 'Show! Tô gerando seu link de pagamento de {total}, chega aqui em instantes 💳'),
   ('cartao_link', 'Prontinho! Aqui seu link pra pagar {total} no cartão, em até 12x 👇
+É o link oficial da InfinitePay, em nome de Guilherme Santos Seixas, um dos donos da BF Tickets 🔒
 Assim que o pagamento cair eu te aviso por aqui 😉'),
   ('lembrar_cartao', 'Seu link de pagamento tá aqui em cima 👆 Assim que o pagamento cair eu te aviso na hora 😉'),
   ('cartao_link_erro', 'Tive um probleminha pra gerar seu link 😕 Já chamei o pessoal aqui, te mandam rapidinho!'),
