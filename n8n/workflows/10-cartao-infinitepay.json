@@ -81,8 +81,8 @@
         "headerParameters": {
           "parameters": [
             {
-              "name": "={{ $env.INFINITEPAY_API_KEY ? 'X-Api-Key' : 'X-BF-Origem' }}",
-              "value": "={{ $env.INFINITEPAY_API_KEY || 'bf-tickets' }}"
+              "name": "={{ $env.INFINITEPAY_API_KEY ? 'Authorization' : 'X-BF-Origem' }}",
+              "value": "={{ $env.INFINITEPAY_API_KEY ? 'Bearer ' + $env.INFINITEPAY_API_KEY : 'bf-tickets' }}"
             }
           ]
         },

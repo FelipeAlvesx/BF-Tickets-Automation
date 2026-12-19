@@ -469,8 +469,9 @@ const d = $input.first().json;
 const planos = planejarCartao(d, $env.INFINITEPAY_WEBHOOK_URL || null, !!$env.INFINITEPAY_API_KEY);
 return planos.map((p) => ({ json: p }));`),
   { name: 'InfinitePay', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2,
-    // A chave liga as opções do link (a trava do repasse das taxas ao comprador).
-    parameters: { method: 'POST', url: `=${API_INFINITEPAY_N8N}/{{ $json.rota }}`, sendHeaders: true, headerParameters: { parameters: [{ name: "={{ $env.INFINITEPAY_API_KEY ? 'X-Api-Key' : 'X-BF-Origem' }}", value: "={{ $env.INFINITEPAY_API_KEY || 'bf-tickets' }}" }] }, sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.body) }}', options: { timeout: 20000, response: { response: { neverError: true } } } },
+    // A chave liga as opções do link (a trava do repasse das taxas ao comprador). Vai como
+    // "Authorization: Bearer inchk_..." (testado em 18/12/2026; "X-Api-Key", como diz a doc, dá 403).
+    parameters: { method: 'POST', url: `=${API_INFINITEPAY_N8N}/{{ $json.rota }}`, sendHeaders: true, headerParameters: { parameters: [{ name: "={{ $env.INFINITEPAY_API_KEY ? 'Authorization' : 'X-BF-Origem' }}", value: "={{ $env.INFINITEPAY_API_KEY ? 'Bearer ' + $env.INFINITEPAY_API_KEY : 'bf-tickets' }}" }] }, sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.body) }}', options: { timeout: 20000, response: { response: { neverError: true } } } },
     onError: 'continueRegularOutput', retryOnFail: true, maxTries: 2, waitBetweenTries: 3000 },
   code('Aplicar', ['cartao'], `
 const planos = $('Planejar').all().map((i) => i.json);
