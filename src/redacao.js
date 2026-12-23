@@ -133,6 +133,7 @@ export function conferir(original, baloes) {
   const texto = baloes.join('\n');
   if (texto.length > Math.max(500, original.length * 2.2)) return 'longo demais';
   if (/\{\w+\}/.test(texto)) return 'variável sem trocar';
+  if (/\bsetor(es)?\b/i.test(texto) && !/\bsetor(es)?\b/i.test(original)) return 'falou "setor"';
   if (SE_DIZ_HUMANA.test(normalizar(texto))) return 'disse que é humana';
   // Números: nenhum novo, e cada um pelo menos tantas vezes quanto no rascunho (o "2" de "2º lote" não
   // pode sumir só porque a lista também tem uma opção 2).

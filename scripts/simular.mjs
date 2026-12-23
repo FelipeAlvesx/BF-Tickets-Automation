@@ -56,7 +56,7 @@ async function fluxoPix() {
   r = await manda(c, txt('1'));
   // Com 1 evento ativo o bot pula a escolha do evento; com vários, escolhe o primeiro.
   if (/Pra qual evento/.test(doCliente(r, c))) r = await manda(c, txt('1'));
-  if (/qual setor/.test(doCliente(r, c))) r = await manda(c, txt('2')); // evento com setores
+  if (/qual desses/i.test(doCliente(r, c))) r = await manda(c, txt('2')); // evento com setores
   assert.match(doCliente(r, c), /Quantos ingressos/);
   r = await manda(c, txt('2'));
   assert.match(doCliente(r, c), /Como prefere pagar/);
@@ -79,7 +79,7 @@ async function fluxoLink() {
   console.log(`\n▶ Fluxo link (${c})`);
   let r = await manda(c, txt('quero 3 ingressos'));
   if (/Pra qual evento/.test(doCliente(r, c))) r = await manda(c, txt('1'));
-  if (/qual setor/.test(doCliente(r, c))) r = await manda(c, txt('1'));
+  if (/qual desses/i.test(doCliente(r, c))) r = await manda(c, txt('1'));
   assert.match(doCliente(r, c), /3x /);
   const l = await manda(c, txt('link'));
   assert.ok(l.some((m) => /^https:\/\//.test(m.text)), 'link isolado');

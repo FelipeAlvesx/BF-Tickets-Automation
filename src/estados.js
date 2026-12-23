@@ -9,6 +9,7 @@ import { ATENDENTE_PADRAO, estiloAmiga } from './redacao.js';
 import { validarEmail, formatarCpf, mascararCpf, extrairDados } from './cpf.js';
 import { pixAutoAtivo, valorUnico } from './pix.js';
 import { parceladoAtivo } from './cartao.js';
+import { diaPedido, temOpcaoPorDia, opcoesDoDia, menuDeOpcoes, opcoesPorTexto, maisEmConta } from './dias.js';
 
 export const MAX_QTD = 10;
 const CONFIANCA_MIN = 0.6;
@@ -118,6 +119,7 @@ function executar(ctx, respostaLLM) {
   };
   const reperguntar = () => {
     const e = evento(c.evento_id);
+    delete c.menu_ev;
     if (estado === 'escolhendo_evento') msg('escolher_evento', { lista_eventos: listaEventos(eventos) });
     else if (estado === 'escolhendo_setor') pedirSetor(e);
     else if (estado === 'escolhendo_qtd') pedirQtd(e);
@@ -170,8 +172,8 @@ function executar(ctx, respostaLLM) {
     const linhas = [];
     const s = e ? setoresAVenda(e, agora) : [];
     const atual = s.find((x) => x.i === c.setor_i);
-    const barato = [...s].sort((a, b) => a.preco - b.preco)[0];
-    if (atual && barato.preco < atual.preco) linhas.push(`Tem opção mais em conta: ${barato.nome} por ${formatarPreco(barato.preco)}.`);
+    const barato = atual && maisEmConta(s, atual);
+    if (barato) linhas.push(`${barato.outroDia ? 'Se outro dia servir, tem' : 'Tem opção mais em conta:'} ${barato.nome} por ${formatarPreco(barato.preco)}.`);
     if (e) for (const p of promosAtivas(e, agora)) linhas.push(`Tem promoção: ${p.texto.trim()}.`);
     if (e && parceladoAtivo(cfg, e.id, contato)) linhas.push('Dá pra parcelar em até 12x no cartão (os juros do parcelamento ficam por sua conta).');
     return linhas.map((l) => '\n' + l).join('');
@@ -223,6 +225,7 @@ function executar(ctx, respostaLLM) {
     if (qtd) c.quantidade_pedida = qtd;
     if (!e) {
       estado = 'escolhendo_evento';
+      delete c.menu_ev;
       return msg('escolher_evento', { lista_eventos: listaEventos(eventos) });
     }
     if (c.evento_id !== e.id) { delete c.setor_i; delete c.setor; }
@@ -245,14 +248,99 @@ function executar(ctx, respostaLLM) {
     let l = nomeLote(loteAtual(e, agora));
     if (vendedora) l = l.replace(/^a partir de R\$\s?[\d.,]*\d(, )?/i, ''); // "R$ 266,00 (a partir de R$ 266,00)" só confunde
     return l ? ` (${l})` : ''; };
-  const pedirSetor = (e) => {
+  const pedirSetor = (e, ids) => {
     estado = 'escolhendo_setor';
+    if (vendedora) {
+      const m = menuDeOpcoes(setoresAVenda(e, agora).filter((x) => !ids || ids.includes(x.i)));
+      c.menu = m.ids;
+      return msg(m.porDia ? 'escolher_dia' : 'escolher_setor', { evento: e.nome.trim(), lote: loteTxt(e), lista_setores: m.lista });
+    }
     const lista = setoresAVenda(e, agora).map((x, n) => `${n + 1} - ${x.nome} — ${formatarPreco(x.preco)}`).join('\n');
     msg('escolher_setor', { evento: e.nome, lote: loteTxt(e), lista_setores: lista });
   };
   const escolherSetor = (x) => {
     c.setor_i = x.i;
     c.setor = x.nome || undefined;
+  };
+  // ── dia e tipo do jeito que o cliente fala (vendedora): "destino dia 30", "29 masculino" ──
+  const escolherOpcoes = (e, xs) => {
+    c.falhas = 0;
+    if (xs.length > 1) return pedirSetor(e, xs.map((x) => x.i));
+    delete c.menu;
+    escolherSetor(xs[0]);
+    iniciarCompra(e.id);
+  };
+  const outrasNoDia = (e, dia) => eventos.filter((x) => x.id !== e?.id && opcoesDoDia(x, dia, agora).length);
+  const abrirDia = (e, dia) => {
+    delete c.menu_ev; delete c.menu; delete c.setor_i; delete c.setor;
+    c.evento_id = e.id;
+    c.evento_nome = e.nome;
+    if (!dia) return iniciarCompra(e.id);
+    c.dia = dia;
+    const xs = opcoesDoDia(e, dia, agora);
+    if (xs.length) return escolherOpcoes(e, opcoesPorTexto(xs, t, e.nome) ?? xs);
+    // Não tem esse dia: diz com todas as letras, mostra quem tem e os dias que existem.
+    const outras = outrasNoDia(e, dia).map((x) => x.nome.trim());
+    const vars = { dia: dia.dia, evento: e.nome.trim(), outras: outras.length ? `\nDia ${dia.dia} eu tenho: ${outras.join(' e ')}.` : '' };
+    c.falhas = 0;
+    if (!temOpcaoPorDia(e, agora)) {
+      estado = 'inicio';
+      msg('dia_unico', { ...vars, data: varsEvento(e, agora).data });
+      return fechar(e);
+    }
+    estado = 'escolhendo_setor';
+    const m = menuDeOpcoes(setoresAVenda(e, agora));
+    c.menu = m.ids;
+    msg('sem_dia', { ...vars, lista_setores: m.lista });
+  };
+  const eventosDoDia = (dia) => {
+    const es = outrasNoDia(null, dia);
+    if (es.length === 1) return abrirDia(es[0], dia);
+    estado = 'escolhendo_evento';
+    c.falhas = 0;
+    if (!es.length) {
+      delete c.menu_ev;
+      msg('sem_evento_dia', { dia: dia.dia });
+      return msg('escolher_evento', { lista_eventos: listaEventos(eventos) });
+    }
+    c.dia = dia;
+    c.menu_ev = es.map((x) => x.id);
+    msg('eventos_do_dia', { dia: dia.dia, lista_eventos: es.map((x, n) => `${n + 1} - ${x.nome.trim()} — a partir de ${formatarPreco(Math.min(...opcoesDoDia(x, dia, agora).map((o) => o.preco)))}`).join('\n') });
+  };
+  // true = a mensagem escolheu dia, festa ou tipo de ingresso.
+  const escolhaFalada = () => {
+    if (!['inicio', 'escolhendo_evento', 'escolhendo_setor', 'escolhendo_qtd'].includes(estado)) return false;
+    if (/\b(vend(er|o)|horas?|horario|atrac\w*|canta|toca)\b/.test(normalizar(t))) return false;
+    const op = opcaoMenu(t);
+    const citado = acharEvento(t, eventos);
+    if (estado === 'escolhendo_evento' && c.menu_ev) {
+      const e = evento(c.menu_ev[(op ?? opcaoFalada(t, c.menu_ev.length)) - 1]);
+      if (e) { abrirDia(e, c.dia); return true; }
+    }
+    const atual = ['escolhendo_setor', 'escolhendo_qtd'].includes(estado) ? evento(c.evento_id) : null;
+    const naLista = estado === 'escolhendo_setor' && atual;
+    const s = atual ? setoresAVenda(atual, agora) : [];
+    if (naLista && c.menu) {
+      const ids = c.menu[(op ?? opcaoFalada(t, c.menu.length)) - 1];
+      const xs = s.filter((x) => ids?.includes(x.i));
+      if (xs.length) { escolherOpcoes(atual, xs); return true; }
+    }
+    // "30" sozinho, sem opção 30 na lista, é o dia.
+    const dia = diaPedido(t) ?? (naLista && op && op > (c.menu?.length ?? s.length) && op <= 31 ? { dia: op, mes: null } : null);
+    if (dia) {
+      const q = op ? null : extrairQuantidade(t);
+      if (q >= 1 && q <= MAX_QTD) c.quantidade_pedida = q;
+      const e = citado ?? atual;
+      if (e) abrirDia(e, dia); else eventosDoDia(dia);
+      return true;
+    }
+    if (citado && c.dia && citado.id !== atual?.id && (atual || c.menu_ev)) { abrirDia(citado, c.dia); return true; }
+    if (naLista) {
+      const visiveis = c.menu ? s.filter((x) => c.menu.flat().includes(x.i)) : s;
+      const xs = opcoesPorTexto(visiveis, t, atual.nome);
+      if (xs && (xs.length < visiveis.length || xs.length === 1)) { escolherOpcoes(atual, xs); return true; }
+    }
+    return false;
   };
   const precoEscolhido = (e) => setoresAVenda(e, agora).find((x) => x.i === c.setor_i)?.preco;
   const pedirQtd = (e) => {
@@ -322,9 +410,10 @@ function executar(ctx, respostaLLM) {
     const esperando = estado.startsWith('aguardando_'); // "te aviso quando pagar" não é "vou pensar"
     if (o && !(esperando && o === 'vai_pensar')) { vender({ intencao: o, evento_id: acharEvento(t, eventos)?.id }); return fim(); }
     // "quer garantir o seu?" -> "quero"
-    const aceitou = c.ofereceu && estado === 'inicio' && /^(si+m*|s+|quero+|bora|claro|pode( ser)?|vou( querer)?|vamos|manda|fechou|aham|uhum|isso)\b/.test(normalizar(t));
+    const aceitou = c.ofereceu && estado === 'inicio' && !diaPedido(t) && /^(si+m*|s+|quero+|bora|claro|pode( ser)?|vou( querer)?|vamos|manda|fechou|aham|uhum|isso)\b/.test(normalizar(t));
     delete c.ofereceu;
     if (aceitou) { iniciarCompra(c.evento_id, extrairQuantidade(t)); return fim(); }
+    if (escolhaFalada()) return fim();
   }
   if (g === 'grupo' && mandarGrupo()) { if (estado !== 'inicio') reperguntar(); return fim(); }
 

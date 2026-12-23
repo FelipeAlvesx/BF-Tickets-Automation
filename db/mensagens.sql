@@ -79,7 +79,7 @@ Valeu por comprar com a BF Tickets! 🎟'),
 Se precisar, é só me chamar.'),
   ('venda_evento', 'Massa! De qual evento é o ingresso que você quer vender?'),
   ('venda_qtd', 'Show! Quantos ingressos você tem?'),
-  ('venda_setor', 'Qual o setor ou tipo (pista, camarote, meia...)?'),
+  ('venda_setor', 'Qual o tipo do ingresso (pista, camarote, meia...)?'),
   ('venda_valor', 'E quanto você quer em cada um?'),
   ('venda_registrada', 'Anotado! Alguém da equipe vai te responder por aqui rapidinho 😉'),
   ('info_evento', '{nome}
@@ -87,11 +87,25 @@ Se precisar, é só me chamar.'),
 📍 {local}
 💰 {preco}{extras}
 🔗 {link}'),
-  ('escolher_setor', '{evento}{lote}: qual setor você prefere?
+  ('escolher_setor', '{evento}{lote}: qual desses você quer?
+
+{lista_setores}'),
+  ('escolher_dia', '{evento}{lote}: qual dia você quer ir?
+
+{lista_setores}'),
+  ('sem_dia', 'Dia {dia} eu não tenho ingresso pro {evento}.{outras}
+No {evento} eu tenho esses:
 
 {lista_setores}
 
-Pode mandar o número ou o nome.'),
+Qual você prefere?'),
+  ('dia_unico', 'O {evento} é só {data}, dia {dia} não tem.{outras}'),
+  ('eventos_do_dia', 'Dia {dia} eu tenho essas:
+
+{lista_eventos}
+
+Qual você quer?'),
+  ('sem_evento_dia', 'Dia {dia} eu não tenho festa à venda.'),
   ('promo_evento', '🔥 {promo}'),
   ('esgotado', 'Poxa, os ingressos do {evento} esgotaram por aqui 😕'),
   ('lista_eventos', 'Ó os eventos com ingresso à venda:
@@ -113,7 +127,7 @@ O que tá pesando mais pra você: o valor, a data ou ter companhia?'),
   ('vendas_confianca', 'Tá certo em perguntar. A BF Tickets é de Salvador e o ingresso chega pela {ticketeira}, direto pra você.
 Se ficar mais tranquilo, dá pra pagar pelo link oficial da {ticketeira}.
 E no nosso site tem as notas de quem já foi nas festas: https://valeorole.com.br'),
-  ('retomar_setor', 'Qual setor você prefere?'),
+  ('retomar_setor', 'Qual desses você quer?'),
   ('retomar_qtd', 'Quantos ingressos você quer?'),
   ('retomar_pagamento', 'Quer fechar no Pix ou no link (cartão)?'),
   ('retomar_pagamento_parcelado', 'Quer fechar no Pix, no link (cartão) ou parcelado?'),
@@ -166,6 +180,6 @@ Vale chamar ele depois.'),
   ('admin_venda', '💸 Oferta de venda #{oferta_id}
 {canal} · {contato} ({nome})
 Evento: {evento_texto}
-Qtd: {quantidade} · Setor: {setor} · Valor: {valor}'),
+Qtd: {quantidade} · Tipo: {setor} · Valor: {valor}'),
   ('admin_story', '📲 Hora do story! Arte acima, legenda e link abaixo:')
 on conflict (chave) do nothing;
