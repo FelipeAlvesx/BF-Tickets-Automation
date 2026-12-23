@@ -106,6 +106,18 @@ Pode mandar o número ou o nome.'),
   ('sou_assistente', 'Sou {atendente}, assistente virtual da BF Tickets 🤖 Te ajudo com ingressos por aqui, mas se preferir falar com alguém da equipe é só dizer!'),
   ('opiniao_festa', 'Melhor que a minha opinião é a de quem já foi 👀
 No nosso site tem tudo, com as notas de quem foi nas festas: https://valeorole.com.br'),
+  ('vendas_caro', 'Te entendo.{opcoes}'),
+  ('vendas_pechincha', 'Desconto por conta própria eu não consigo dar, mas já passei seu pedido pra equipe ver.{opcoes}'),
+  ('vendas_pensar', 'Tranquilo, sem pressa. Só lembrando que o ingresso só fica garantido depois do pagamento.
+O que tá pesando mais pra você: o valor, a data ou ter companhia?'),
+  ('vendas_confianca', 'Tá certo em perguntar. A BF Tickets é de Salvador e o ingresso chega pela {ticketeira}, direto pra você.
+Se ficar mais tranquilo, dá pra pagar pelo link oficial da {ticketeira}.
+E no nosso site tem as notas de quem já foi nas festas: https://valeorole.com.br'),
+  ('retomar_setor', 'Qual setor você prefere?'),
+  ('retomar_qtd', 'Quantos ingressos você quer?'),
+  ('retomar_pagamento', 'Quer fechar no Pix ou no link (cartão)?'),
+  ('retomar_pagamento_parcelado', 'Quer fechar no Pix, no link (cartão) ou parcelado?'),
+  ('puxar_compra', 'Quer garantir o seu pro {evento}?'),
   ('de_nada', 'Imagina! Qualquer coisa é só chamar 😉'),
   ('admin_comprovante', '🧾 Comprovante recebido — pedido #{pedido_id}
 {canal} · {contato}
@@ -139,6 +151,18 @@ Ticketeira: {ticketeira_admin}
 /aprovar {pedido_id}
 /recusar {pedido_id} motivo'),
   ('admin_humano', '🙋 {canal} · {contato} ({nome}) pediu atendente. Bot pausado nesse chat.'),
+  ('admin_pechincha', '🔥 Cliente quente pedindo desconto
+{canal} · {contato} ({nome})
+{evento}
+"{fala}"
+
+Não prometi nada. Se quiser fechar, responde direto no chat dele.'),
+  ('admin_vai_pensar', '🤔 Cliente ficou de pensar
+{canal} · {contato} ({nome})
+{evento}
+"{fala}"
+
+Vale chamar ele depois.'),
   ('admin_venda', '💸 Oferta de venda #{oferta_id}
 {canal} · {contato} ({nome})
 Evento: {evento_texto}

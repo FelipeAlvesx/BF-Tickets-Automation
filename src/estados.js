@@ -4,8 +4,8 @@
 // respostaLLM = objeto cru da API (ou {} se a chamada falhou).
 
 import { textoBot, varsEvento, listaEventos, formatarPreco, ticketeira, setoresAVenda, loteAtual, nomeLote, promosAtivas, descontoPara, totalPedido } from './templates.js';
-import { atalhos, intencaoGlobal, opcaoMenu, opcaoFalada, extrairQuantidade, acharEvento, normalizar, pedidoLLM, lerRespostaLLM } from './extrator.js';
-import { ATENDENTE_PADRAO } from './redacao.js';
+import { atalhos, intencaoGlobal, objecao, INTENCOES_VENDA, opcaoMenu, opcaoFalada, extrairQuantidade, acharEvento, normalizar, pedidoLLM, lerRespostaLLM } from './extrator.js';
+import { ATENDENTE_PADRAO, estiloAmiga } from './redacao.js';
 import { validarEmail, formatarCpf, mascararCpf, extrairDados } from './cpf.js';
 import { pixAutoAtivo, valorUnico } from './pix.js';
 import { parceladoAtivo } from './cartao.js';
@@ -145,21 +145,74 @@ function executar(ctx, respostaLLM) {
     if (estado !== 'inicio') reperguntar();
   };
   // Opinião sobre a festa: a Ana não inventa, indica o site com as notas de quem foi (pedido do Guilherme).
-  const opinar = () => {
+  const opinar = (e) => {
     msg('opiniao_festa');
-    if (estado !== 'inicio') reperguntar();
+    fechar(e);
+  };
+  // ── Ana vendedora (liga junto com o estilo amiga): responde a objeção com argumento verdadeiro e volta a
+  // puxar a venda. Nunca inventa urgência nem comparação, e nunca dá desconto: pechincha vira aviso ao admin.
+  const vendedora = estiloAmiga(cfg, contato);
+  // Volta para a pergunta que falta sem repetir preço e resumo (repetir o valor logo depois do "tá caro" esfria).
+  const retomar = () => {
+    if (estado === 'escolhendo_setor') return msg('retomar_setor');
+    if (estado === 'escolhendo_qtd') return msg('retomar_qtd');
+    if (estado === 'escolhendo_pagamento') return msg(parcelado() ? 'retomar_pagamento_parcelado' : 'retomar_pagamento');
+    reperguntar();
+  };
+  const fechar = (e) => {
+    if (estado !== 'inicio') return vendedora ? retomar() : reperguntar();
+    if (!vendedora || !e) return;
+    c.evento_id = e.id;
+    c.ofereceu = true;
+    msg('puxar_compra', { evento: e.nome.trim() });
+  };
+  const opcoesDeVenda = (e) => {
+    const linhas = [];
+    const s = e ? setoresAVenda(e, agora) : [];
+    const atual = s.find((x) => x.i === c.setor_i);
+    const barato = [...s].sort((a, b) => a.preco - b.preco)[0];
+    if (atual && barato.preco < atual.preco) linhas.push(`Tem opção mais em conta: ${barato.nome} por ${formatarPreco(barato.preco)}.`);
+    if (e) for (const p of promosAtivas(e, agora)) linhas.push(`Tem promoção: ${p.texto.trim()}.`);
+    if (e && parceladoAtivo(cfg, e.id, contato)) linhas.push('Dá pra parcelar em até 12x no cartão (os juros do parcelamento ficam por sua conta).');
+    return linhas.map((l) => '\n' + l).join('');
+  };
+  const avisarQuente = (motivo, e) => {
+    if ((c.avisos_venda ??= []).includes(motivo)) return;
+    c.avisos_venda.push(motivo);
+    admin.push({ tipo: 'texto', texto: textoBot(textos, `admin_${motivo}`, { canal: ctx.canal, contato, nome: ctx.nome ?? '', evento: e?.nome?.trim() ?? 'sem festa escolhida', fala: t.slice(0, 200) }) });
+  };
+  const vender = (x) => {
+    const e = evento(x.evento_id) ?? evento(c.evento_id) ?? unico();
+    const vars = { opcoes: opcoesDeVenda(e), ticketeira: ticketeira(e) };
+    c.falhas = 0;
+    if (x.intencao === 'vai_pensar') {
+      msg('vendas_pensar');
+      c.perguntou_motivo = true;
+      return avisarQuente('vai_pensar', e);
+    }
+    if (x.intencao === 'desconfianca') msg('vendas_confianca', vars);
+    if (x.intencao === 'objecao_preco') msg('vendas_caro', vars);
+    if (x.intencao === 'pechincha') { msg('vendas_pechincha', vars); avisarQuente('pechincha', e); }
+    fechar(e);
+  };
+  // Sem a vendedora ligada, vale o de antes: dúvida de confiança e pechincha chamam a equipe; o resto é "não entendi".
+  const tratarVenda = (x) => {
+    if (vendedora) { vender(x); return true; }
+    if (['pechincha', 'desconfianca'].includes(x.intencao)) { humano(); return true; }
+    return false;
   };
   const tratarIntencao = (e) => {
     switch (e.intencao) {
       case 'cancelar': cancelar(); return true;
       case 'pergunta_robo': souAssistente(); return true;
       case 'grupo': if (!mandarGrupo()) return false; if (estado !== 'inicio') reperguntar(); return true;
-      case 'opiniao_festa': opinar(); return true;
+      case 'opiniao_festa': opinar(evento(e.evento_id) ?? evento(c.evento_id)); return true;
+      case 'objecao_preco': case 'pechincha': case 'vai_pensar': case 'desconfianca': return tratarVenda(e);
       case 'agradecimento': msg('de_nada'); if (estado !== 'inicio') reperguntar(); return true;
       case 'saudacao': if (estado === 'inicio') return false; reperguntar(); return true; // "oi" no meio do pedido não é erro
       case 'humano': case 'duvida_outra': humano(); return true;
       case 'listar_eventos': listar(); if (estado !== 'inicio') reperguntar(); return true;
-      case 'duvida_evento': duvida(e.evento_id); if (estado !== 'inicio') reperguntar(); return true;
+      case 'duvida_evento': duvida(e.evento_id); fechar(evento(e.evento_id) ?? evento(c.evento_id) ?? unico()); return true;
       case 'vender': iniciarVenda(e.evento_id); return true;
       default: return false;
     }
@@ -188,7 +241,10 @@ function executar(ctx, respostaLLM) {
     if (q >= 1 && q <= MAX_QTD) return irParaPagamento(e, q);
     pedirQtd(e);
   };
-  const loteTxt = (e) => { const l = nomeLote(loteAtual(e, agora)); return l ? ` (${l})` : ''; };
+  const loteTxt = (e) => {
+    let l = nomeLote(loteAtual(e, agora));
+    if (vendedora) l = l.replace(/^a partir de R\$\s?[\d.,]*\d(, )?/i, ''); // "R$ 266,00 (a partir de R$ 266,00)" só confunde
+    return l ? ` (${l})` : ''; };
   const pedirSetor = (e) => {
     estado = 'escolhendo_setor';
     const lista = setoresAVenda(e, agora).map((x, n) => `${n + 1} - ${x.nome} — ${formatarPreco(x.preco)}`).join('\n');
@@ -257,7 +313,19 @@ function executar(ctx, respostaLLM) {
   if (g === 'humano') { humano(); return fim(); }
   if (g === 'listar_eventos') { listar(); if (estado !== 'inicio') reperguntar(); return fim(); }
   if (g === 'pergunta_robo') { souAssistente(); return fim(); }
-  if (g === 'opiniao_festa') { opinar(); return fim(); }
+  if (g === 'opiniao_festa') { opinar(acharEvento(t, eventos) ?? evento(c.evento_id)); return fim(); }
+  if (vendedora && !['coletando_dados', 'venda_coletando'].includes(estado)) {
+    // "o que tá pesando mais?" -> "o valor"
+    const motivo = c.perguntou_motivo && /\b(valor|preco|grana|dinheiro|caro)\b/.test(normalizar(t)) ? 'objecao_preco' : null;
+    delete c.perguntou_motivo;
+    const o = objecao(t) ?? motivo;
+    const esperando = estado.startsWith('aguardando_'); // "te aviso quando pagar" não é "vou pensar"
+    if (o && !(esperando && o === 'vai_pensar')) { vender({ intencao: o, evento_id: acharEvento(t, eventos)?.id }); return fim(); }
+    // "quer garantir o seu?" -> "quero"
+    const aceitou = c.ofereceu && estado === 'inicio' && /^(si+m*|s+|quero+|bora|claro|pode( ser)?|vou( querer)?|vamos|manda|fechou|aham|uhum|isso)\b/.test(normalizar(t));
+    delete c.ofereceu;
+    if (aceitou) { iniciarCompra(c.evento_id, extrairQuantidade(t)); return fim(); }
+  }
   if (g === 'grupo' && mandarGrupo()) { if (estado !== 'inicio') reperguntar(); return fim(); }
 
   switch (estado) {
@@ -285,7 +353,7 @@ function executar(ctx, respostaLLM) {
       let e = op ? eventos[op - 1] : acharEvento(t, eventos);
       if (!e) {
         const x = extrair();
-        if (x.intencao === 'opiniao_festa' && tratarIntencao(x)) break; // "o Oboé é bom?" não é escolha
+        if ([...INTENCOES_VENDA, 'opiniao_festa'].includes(x.intencao) && tratarIntencao(x)) break; // "o Oboé é bom?" não é escolha
         e = evento(x.evento_id);
         if (!e && tratarIntencao(x)) break;
       }
@@ -308,6 +376,7 @@ function executar(ctx, respostaLLM) {
       let q = extrairQuantidade(t);
       if (q === null) {
         const x = extrair();
+        if (vendedora && INTENCOES_VENDA.includes(x.intencao)) { tratarIntencao(x); break; }
         if (x.quantidade) q = x.quantidade;
         else if (tratarIntencao(x)) break;
       }

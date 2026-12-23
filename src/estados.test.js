@@ -370,3 +370,44 @@ test('opinião sobre a festa: indica o Vale o Rolê; pechincha não conta como o
   assert.match(falas, /Quantos ingressos/);
   assert.equal(r.estado, 'escolhendo_qtd');
 });
+
+const EV_VENDA = [{ id: 1, nome: 'Festa A', ativo: true, preco: 90, ticketeira: 'Ingresse', setores: ['Pista', 'VIP'], lotes: [{ nome: '', precos: [90, 180] }], data_evento: '2030-01-01T20:00:00Z', link_compra: 'https://x.com' }];
+const conversaVenda = (texto, estado, contexto, estilo = 'todos') => {
+  const r = processarTeste({ canal: 'whatsapp', contato_id: '557188887777', nome: 'Ana', eventos: EV_VENDA, textos: {}, config: { estilo_amiga: estilo, parcelado_auto: 'true', infinitepay_handle: 'x', infinitepay_repasse_conta: 'true' }, historico: [], agora: '2029-01-01T12:00:00Z', texto, conversa: { estado, contexto } });
+  return { ...r, falas: (r.mensagens ?? []).map((m) => m.texto).join('\n') };
+};
+const VIP = { evento_id: 1, setor_i: 1, setor: 'VIP' };
+
+test('vendedora: caro oferece setor mais barato e parcelado, e volta para a pergunta', () => {
+  const r = conversaVenda('ta muito caro', 'escolhendo_qtd', VIP);
+  assert.match(r.falas, /Pista por R\$ 90,00/);
+  assert.match(r.falas, /12x/);
+  assert.match(r.falas, /Quantos ingressos/);
+  assert.equal(r.acoes.length, 0);
+});
+
+test('vendedora: pechincha avisa o admin uma vez e não vira quantidade nem desconto', () => {
+  const r = conversaVenda('faz 3 ingressos por 400?', 'escolhendo_qtd', VIP);
+  assert.equal(r.estado, 'escolhendo_qtd');
+  assert.equal(r.acoes[0].mensagens.length, 1);
+  assert.doesNotMatch(r.falas, /400/);
+  assert.equal(conversaVenda('consegue um desconto?', 'escolhendo_qtd', r.contexto).acoes.length, 0);
+});
+
+test('vendedora: "vou pensar" pergunta o motivo; "o valor" cai na resposta de preço', () => {
+  const r = conversaVenda('vou pensar e te falo', 'escolhendo_qtd', VIP);
+  assert.match(r.falas, /pesando mais/);
+  assert.match(conversaVenda('o valor', 'escolhendo_qtd', r.contexto).falas, /Te entendo/);
+  assert.doesNotMatch(conversaVenda('te aviso quando pagar', 'aguardando_comprovante', { ...VIP, pedido_id: 9 }).falas, /pesando mais/);
+});
+
+test('vendedora: dúvida no começo termina oferecendo, e "quero" já entra na compra', () => {
+  const r = conversaVenda('que horas começa a festa a?', 'inicio', {});
+  assert.match(r.falas, /Quer garantir o seu pro Festa A\?/);
+  assert.equal(conversaVenda('quero', 'inicio', r.contexto).estado, 'escolhendo_setor');
+});
+
+test('vendedora desligada: nada muda para os outros clientes', () => {
+  assert.doesNotMatch(conversaVenda('que horas começa a festa a?', 'inicio', {}, '').falas, /garantir o seu/);
+  assert.equal(conversaVenda('ta muito caro', 'escolhendo_qtd', VIP, '').precisaLLM, true);
+});

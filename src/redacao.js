@@ -168,7 +168,9 @@ export function aplicarRedacao(mensagens, resp) {
   for (const p of planoRedacao(mensagens)) {
     if (!p.id) { saida.push(p.fixa); continue; }
     const original = p.originais.map((m) => m.texto).join('\n');
-    const baloes = novos?.get(p.id);
+    let baloes = novos?.get(p.id);
+    // Um balão a mais não joga a fala fora: o que passou do limite vai junto no último.
+    if (baloes?.length > MAX_BALOES) baloes = [...baloes.slice(0, MAX_BALOES - 1), baloes.slice(MAX_BALOES - 1).join('\n')];
     const erro = baloes ? conferir(original, baloes) : novos ? 'bloco sem resposta' : 'IA sem resposta válida';
     if (erro) {
       problemas.push(`bloco ${p.id}: ${erro}`);

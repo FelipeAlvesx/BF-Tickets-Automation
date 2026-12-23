@@ -1,7 +1,7 @@
 // Atalhos sem LLM (regex/keywords) e o contrato do LLM extrator.
 // O LLM só classifica/extrai; preço, link e textos vêm sempre do banco.
 
-export const INTENCOES = ['comprar', 'vender', 'duvida_evento', 'duvida_outra', 'humano', 'cancelar', 'listar_eventos', 'saudacao', 'agradecimento', 'pergunta_robo', 'grupo', 'opiniao_festa', 'outro'];
+export const INTENCOES = ['comprar', 'vender', 'duvida_evento', 'duvida_outra', 'humano', 'cancelar', 'listar_eventos', 'saudacao', 'agradecimento', 'pergunta_robo', 'grupo', 'opiniao_festa', 'objecao_preco', 'pechincha', 'vai_pensar', 'desconfianca', 'outro'];
 
 export function normalizar(s) {
   return String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -93,6 +93,19 @@ export function atalhos(texto, eventos = []) {
 const PEDE_OPINIAO = /\b(o que|oque|oq|q|que) (e que )?((vc|voce|ce|tu) )?(ta )?(acha|achou|achando)\b|\bvale a pena\b|\b(vc|voce|ce|tu) (me )?(recomenda|indica)\b|\b(festa|evento|show|role|camarote) (e|eh|foi|vai ser) (mesmo )?(boa|bom|massa|top|legal)\b/;
 const FALA_DE_PRECO = /\d|\b(fazer|faz|desconto|preco|valor|pagar|baixar|parcela\w*|pix|cartao|taxa)\b/;
 export const pedeOpiniao = (t) => PEDE_OPINIAO.test(t) && !FALA_DE_PRECO.test(t);
+
+// Objeções de quem está quase comprando (a Ana vendedora responde; ver estados.js). O que não cai aqui a IA classifica.
+const OBJECOES = {
+  desconfianca: /\b(golpe|fake|confiavel|confiaveis|enganar|enganado|(e|eh|isso e|site) seguro|ingresso (falso|verdadeiro))\b/,
+  pechincha: /\b(faz|fazer|faria|fecha|deixa)\b.{0,15}\bpor (r\$ ?)?\d{2,}|\b(tem|da|rola|consegue|faz|algum|um)\b.{0,15}\b(desconto|descontinho)\b|\b(melhora|melhorar|baixa|baixar|abaixa|abaixar)\b.{0,15}\b(preco|valor)\b|\b(valor|preco) melhor\b/,
+  objecao_preco: /\b(ta|esta|achei|muito|mt|mto|bem|meio|pouco|bastante|ficou)\b.{0,12}\b(caro|cara|salgad[oa]|puxad[oa])\b|^(caro|puxado|salgado)\b|\b(to|tou|estou) (liso|lisa|quebrad[oa]|sem (grana|dinheiro))\b/,
+  vai_pensar: /\b(vou|deixa eu|preciso) (pensar|falar com|confirmar com|ver (se|com|aqui|aq|direito|direitinho|certinho))\b|\bvou ver[.!]*$|\b(te|lhe) (falo|aviso|digo|confirmo|chamo)\b/,
+};
+export const INTENCOES_VENDA = Object.keys(OBJECOES);
+export function objecao(texto) {
+  const t = normalizar(texto);
+  return INTENCOES_VENDA.find((k) => OBJECOES[k].test(t)) ?? null;
+}
 
 export function intencaoGlobal(texto) {
   const t = normalizar(texto);

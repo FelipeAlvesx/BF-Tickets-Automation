@@ -58,6 +58,16 @@ export const TEXTOS_PADRAO = {
   sou_assistente: 'Sou {atendente}, assistente virtual da BF Tickets 🤖 Te ajudo com ingressos por aqui, mas se preferir falar com alguém da equipe é só dizer!',
   // O cliente perguntou o que a gente acha da festa: a opinião é a de quem foi, no site da BF.
   opiniao_festa: 'Melhor que a minha opinião é a de quem já foi 👀\nNo nosso site tem tudo, com as notas de quem foi nas festas: https://valeorole.com.br',
+  // Ana vendedora: {opcoes} vem do cadastro (setor mais barato, promoção, parcelamento). Só argumento verdadeiro.
+  vendas_caro: 'Te entendo.{opcoes}',
+  vendas_pechincha: 'Desconto por conta própria eu não consigo dar, mas já passei seu pedido pra equipe ver.{opcoes}',
+  vendas_pensar: 'Tranquilo, sem pressa. Só lembrando que o ingresso só fica garantido depois do pagamento.\nO que tá pesando mais pra você: o valor, a data ou ter companhia?',
+  vendas_confianca: 'Tá certo em perguntar. A BF Tickets é de Salvador e o ingresso chega pela {ticketeira}, direto pra você.\nSe ficar mais tranquilo, dá pra pagar pelo link oficial da {ticketeira}.\nE no nosso site tem as notas de quem já foi nas festas: https://valeorole.com.br',
+  retomar_setor: 'Qual setor você prefere?',
+  retomar_qtd: 'Quantos ingressos você quer?',
+  retomar_pagamento: 'Quer fechar no Pix ou no link (cartão)?',
+  retomar_pagamento_parcelado: 'Quer fechar no Pix, no link (cartão) ou parcelado?',
+  puxar_compra: 'Quer garantir o seu pro {evento}?',
   de_nada: 'Imagina! Qualquer coisa é só chamar 😉',
   // avisos ao admin
   admin_comprovante: '🧾 Comprovante recebido — pedido #{pedido_id}\n{canal} · {contato}\n{quantidade}x {evento} = {total}\n\nAinda faltam os dados do cliente. O aviso pra aprovar chega em seguida.',
@@ -69,6 +79,8 @@ export const TEXTOS_PADRAO = {
   admin_pix_valor_diferente: '⚠️ Caiu um Pix de {valor} no Mercado Pago, mas o pedido #{pedido_id} esperando é de {total}.\n{canal} · {contato}\nAvisei o cliente pra conferir o valor. O pedido NÃO foi confirmado.',
   admin_validar: '✅ Pedido #{pedido_id} pronto pra validar\n{quantidade}x {evento} = {total}\nTicketeira: {ticketeira_admin}\n{nome_cliente_completo} · CPF {cpf_mascarado}\n{email} · {telefone}\n\n/aprovar {pedido_id}\n/recusar {pedido_id} motivo',
   admin_humano: '🙋 {canal} · {contato} ({nome}) pediu atendente. Bot pausado nesse chat.',
+  admin_pechincha: '🔥 Cliente quente pedindo desconto\n{canal} · {contato} ({nome})\n{evento}\n"{fala}"\n\nNão prometi nada. Se quiser fechar, responde direto no chat dele.',
+  admin_vai_pensar: '🤔 Cliente ficou de pensar\n{canal} · {contato} ({nome})\n{evento}\n"{fala}"\n\nVale chamar ele depois.',
   admin_venda: '💸 Oferta de venda #{oferta_id}\n{canal} · {contato} ({nome})\nEvento: {evento_texto}\nQtd: {quantidade} · Setor: {setor} · Valor: {valor}',
   admin_story: '📲 Hora do story! Arte acima, legenda e link abaixo:',
 };
