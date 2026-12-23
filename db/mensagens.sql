@@ -127,6 +127,10 @@ O que tá pesando mais pra você: o valor, a data ou ter companhia?'),
   ('vendas_confianca', 'Tá certo em perguntar. A BF Tickets é de Salvador e o ingresso chega pela {ticketeira}, direto pra você.
 Se ficar mais tranquilo, dá pra pagar pelo link oficial da {ticketeira}.
 E no nosso site tem as notas de quem já foi nas festas: https://valeorole.com.br'),
+  ('retomar_cliente', 'Oii, tudo bem?
+Conseguiu decidir sobre o {evento}?
+Se ainda quiser, já adianto o seu por aqui'),
+  ('recusou', 'Tranquilo, sem problema. Se mudar de ideia é só me chamar.'),
   ('retomar_setor', 'Qual desses você quer?'),
   ('retomar_qtd', 'Quantos ingressos você quer?'),
   ('retomar_pagamento', 'Quer fechar no Pix ou no link (cartão)?'),

@@ -57,7 +57,7 @@ export const W = {
   agenda: 'bf01agenda000001', whatsapp: 'bf02whatsapp0001', instagram: 'bf03instagram001',
   core: 'bf04core00000001', admin: 'bf05admin0000001', enviar: 'bf06enviar000001', erros: 'bf99erros0000001',
   instagramMeta: 'bf07instagram002', enviarIg: 'bf08enviarig0001', pix: 'bf09pixmp0000001',
-  cartao: 'bf10cartaoinf001',
+  cartao: 'bf10cartaoinf001', retomar: 'bf11retomar00001',
 };
 
 function workflow(id, name, nodes, ligacoes, { erro = true } = {}) {
@@ -499,6 +499,23 @@ return out;`),
   ['Aplicar', 'Gravar'], ['Gravar', 'Mensagens'], ['Mensagens', 'Destino'], ['Destino', 'Enviar', 0], ['Destino', 'Enviar Instagram', 1],
 ]);
 
+const retomar = workflow(W.retomar, '11 · Voltar em quem ficou de pensar', [
+  { name: 'A cada 10 min', type: 'n8n-nodes-base.scheduleTrigger', typeVersion: 1.2, parameters: { rule: { interval: [{ field: 'minutes', minutesInterval: 10 }] } } },
+  code('SQL', ['retomar'], `return [{ json: { sql: sqlRetomar() } }];`),
+  pg('Reservar'),
+  code('Montar', ['retomar'], `return [{ json: montarRetomada($input.first().json) }];`),
+  pg('Gravar', '={{ $json.sql }}', { alwaysOutputData: true }),
+  code('Mensagens', [], `
+return $('Montar').first().json.envios.map((e) => ({ json: e.canal === 'instagram'
+  ? { saida: 1, contato: e.contato, mensagens: e.mensagens } : { saida: 0, numero: e.contato, mensagens: e.mensagens } }));`),
+  rota('Destino', 2),
+  executar('Enviar', W.enviar),
+  executar('Enviar Instagram', W.enviarIg),
+], [
+  ['A cada 10 min', 'SQL'], ['SQL', 'Reservar'], ['Reservar', 'Montar'], ['Montar', 'Gravar'], ['Gravar', 'Mensagens'],
+  ['Mensagens', 'Destino'], ['Destino', 'Enviar', 0], ['Destino', 'Enviar Instagram', 1],
+]);
+
 const erros = workflow(W.erros, '99 · Alerta de erro', [
   { name: 'Erro', type: 'n8n-nodes-base.errorTrigger', typeVersion: 1, parameters: {} },
   code('Mensagem', ['cpf'], `
@@ -517,7 +534,7 @@ const arquivos = {
   '01-agenda.json': agenda, '02-entrada-whatsapp.json': whatsapp, '03-entrada-instagram.json': instagram,
   '04-core.json': core, '05-admin.json': admin, '06-enviar.json': enviar, '99-erros.json': erros,
   '07-entrada-instagram-meta.json': instagramMeta, '08-enviar-instagram.json': enviarIg,
-  '09-pix-mercadopago.json': pix, '10-cartao-infinitepay.json': cartao,
+  '09-pix-mercadopago.json': pix, '10-cartao-infinitepay.json': cartao, '11-retomar.json': retomar,
 };
 mkdirSync(join(RAIZ, 'n8n/workflows'), { recursive: true });
 for (const [nome, wf] of Object.entries(arquivos)) writeFileSync(join(RAIZ, 'n8n/workflows', nome), JSON.stringify(wf, null, 2) + '\n');

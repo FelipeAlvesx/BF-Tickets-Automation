@@ -190,6 +190,7 @@ function executar(ctx, respostaLLM) {
     if (x.intencao === 'vai_pensar') {
       msg('vendas_pensar');
       c.perguntou_motivo = true;
+      if (e && !c.retomado_em) { c.evento_id ??= e.id; c.pensou_em = agora.toISOString(); } // volta amanhã (src/retomar.js)
       return avisarQuente('vai_pensar', e);
     }
     if (x.intencao === 'desconfianca') msg('vendas_confianca', vars);
@@ -410,9 +411,11 @@ function executar(ctx, respostaLLM) {
     const esperando = estado.startsWith('aguardando_'); // "te aviso quando pagar" não é "vou pensar"
     if (o && !(esperando && o === 'vai_pensar')) { vender({ intencao: o, evento_id: acharEvento(t, eventos)?.id }); return fim(); }
     // "quer garantir o seu?" -> "quero"
-    const aceitou = c.ofereceu && estado === 'inicio' && !diaPedido(t) && /^(si+m*|s+|quero+|bora|claro|pode( ser)?|vou( querer)?|vamos|manda|fechou|aham|uhum|isso)\b/.test(normalizar(t));
+    const aceitou = c.ofereceu && estado === 'inicio' && !diaPedido(t) && /^(si+m*|s+|quero+|bora|claro|pode( ser)?|vou( querer)?|vamos|manda|fechou|aham|uhum|isso|consegui|ainda (quero|vou|to))\b/.test(normalizar(t));
+    const recusou = c.ofereceu && estado === 'inicio' && /^(nao|nn?|agora nao|deixa|desisti|infelizmente|acabou nao)\b/.test(normalizar(t)) && !diaPedido(t) && !acharEvento(t, eventos);
     delete c.ofereceu;
-    if (aceitou) { iniciarCompra(c.evento_id, extrairQuantidade(t)); return fim(); }
+    if (aceitou) { iniciarCompra(c.evento_id, extrairQuantidade(t) ?? (c.retomado_em ? c.quantidade : null)); return fim(); }
+    if (recusou) { delete c.pensou_em; msg('recusou'); return fim(); }
     if (escolhaFalada()) return fim();
   }
   if (g === 'grupo' && mandarGrupo()) { if (estado !== 'inicio') reperguntar(); return fim(); }

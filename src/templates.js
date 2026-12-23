@@ -69,6 +69,9 @@ export const TEXTOS_PADRAO = {
   vendas_pechincha: 'Desconto por conta própria eu não consigo dar, mas já passei seu pedido pra equipe ver.{opcoes}',
   vendas_pensar: 'Tranquilo, sem pressa. Só lembrando que o ingresso só fica garantido depois do pagamento.\nO que tá pesando mais pra você: o valor, a data ou ter companhia?',
   vendas_confianca: 'Tá certo em perguntar. A BF Tickets é de Salvador e o ingresso chega pela {ticketeira}, direto pra você.\nSe ficar mais tranquilo, dá pra pagar pelo link oficial da {ticketeira}.\nE no nosso site tem as notas de quem já foi nas festas: https://valeorole.com.br',
+  // Dia seguinte de quem disse "vou pensar" (src/retomar.js). Sai como está; cada linha é um balão.
+  retomar_cliente: 'Oii, tudo bem?\nConseguiu decidir sobre o {evento}?\nSe ainda quiser, já adianto o seu por aqui',
+  recusou: 'Tranquilo, sem problema. Se mudar de ideia é só me chamar.',
   retomar_setor: 'Qual desses você quer?',
   retomar_qtd: 'Quantos ingressos você quer?',
   retomar_pagamento: 'Quer fechar no Pix ou no link (cartão)?',
