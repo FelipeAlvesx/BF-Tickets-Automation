@@ -50,3 +50,4 @@
 - 2026-11-29 · O 06 manda uma mensagem por vez (loop): a nova tentativa do n8n refaz o node inteiro e, com o lote junto, repetia o que já tinha saído.
 - 2026-11-29 · A janela da agenda compara data + hora: só com a hora, linha entre 00:00 e 00:14 saía atrasada ou nunca.
 - 2026-11-29 · Escolha falada ("o primeiro", "a segunda opção", "o último") vale nas listas de evento e setor, e o número logo depois da lista de eventos escolhe o evento. A conferência da redação passou a contar quantas vezes cada número aparece e a exigir o "sem taxa".
+- 2026-12-23 · Estilo "amiga" (prompts/redator-amiga.md): balões curtos, quase sem emoji e "kkkk" só quando o cliente brinca (o código tira a risada do balão com preço, Pix ou link). As regras de conteúdo e a conferência são as mesmas, e a Ana continua dizendo que é assistente virtual quando perguntam. Config `estilo_amiga`: vazio = desligado, números = só esses contatos, `todos` = todo mundo.

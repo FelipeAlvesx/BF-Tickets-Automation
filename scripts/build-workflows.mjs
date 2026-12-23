@@ -101,6 +101,7 @@ const responder = (name, corpo) => ({ name, type: 'n8n-nodes-base.respondToWebho
 // ── workflows ──────────────────────────────────────────────────────────
 const PROMPT = JSON.stringify(ler('prompts/extrator.md').trim());
 const PROMPT_REDATOR = JSON.stringify(ler('prompts/redator.md').trim());
+const PROMPT_AMIGA = JSON.stringify(ler('prompts/redator-amiga.md').trim());
 const OPENAI_URL = '={{ $env.OPENAI_BASE_URL }}/v1/chat/completions';
 
 const enviar = workflow(W.enviar, '06 · Enviar WhatsApp', [
@@ -154,6 +155,7 @@ return [{ json: { ctx, r, precisaLLM: !!r.precisaLLM, llm: r.llm ?? null } }];`)
   http('LLM', OPENAI_URL, '={{ JSON.stringify($json.llm) }}', 'llm', { onError: 'continueRegularOutput' }, { timeout: 8000 }),
   code('Decidir', ['estados', 'redacao'], `
 const PROMPT_REDATOR = ${PROMPT_REDATOR};
+const PROMPT_AMIGA = ${PROMPT_AMIGA};
 const p = $('Processar').first().json;
 let r = p.r;
 let iaFora = false;
@@ -164,7 +166,7 @@ if (p.precisaLLM) {
 }
 // Conversa humanizada: a IA reescreve as falas (src/redacao.js). Com a IA fora do ar, nem tenta.
 const redigir = !iaFora && deveRedigir(p.ctx, r.mensagens)
-  ? pedidoRedacao({ ctx: p.ctx, mensagens: r.mensagens, prompt: PROMPT_REDATOR, modelo: $env.OPENAI_MODEL }) : null;
+  ? pedidoRedacao({ ctx: p.ctx, mensagens: r.mensagens, prompt: estiloAmiga(p.ctx.config, p.ctx.contato_id) ? PROMPT_AMIGA : PROMPT_REDATOR, modelo: $env.OPENAI_MODEL }) : null;
 // O ManyChat esperava a resposta na hora; o Instagram oficial e o WhatsApp não: mesmo tempo para os dois.
 return [{ json: { r, ctx: p.ctx, redigir, humanizar: !!redigir, timeout: 8000 } }];`),
   { name: 'Humanizar?', type: 'n8n-nodes-base.if', typeVersion: 2.2, parameters: {

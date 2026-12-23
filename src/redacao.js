@@ -55,6 +55,23 @@ export function deveRedigir(ctx, mensagens) {
   return planoRedacao(mensagens).some((p) => p.id);
 }
 
+// Estilo "amiga" (prompts/redator-amiga.md): balões curtos, quase sem emoji, "kkkk" quando o cliente brinca.
+// Config estilo_amiga: vazio = desligado; "todos" = todo mundo; números = só esses contatos (teste).
+export function estiloAmiga(cfg = {}, contato = '') {
+  const v = String(cfg.estilo_amiga ?? '').trim().toLowerCase();
+  if (!v) return false;
+  if (v === 'todos') return true;
+  const fim = (n) => String(n).replace(/\D/g, '').slice(-8);
+  return v.split(/[,;\s]+/).some((n) => fim(n).length === 8 && fim(n) === fim(contato));
+}
+
+// Risada não combina com dinheiro: sai do balão que fala de preço, Pix ou link, mesmo que a IA ponha.
+const SERIO = /R\$|\bpix\b|https?:/i;
+export const semRisadaNoPreco = (t) => {
+  if (!SERIO.test(t)) return t;
+  return t.replace(/[ \t]*\bk{3,}\b[,!]?/gi, '').trim() || t;
+};
+
 const SCHEMA = {
   type: 'object', additionalProperties: false, required: ['blocos'],
   properties: {
@@ -156,7 +173,7 @@ export function aplicarRedacao(mensagens, resp) {
     if (erro) {
       problemas.push(`bloco ${p.id}: ${erro}`);
       saida.push(...p.originais);
-    } else saida.push(...baloes.map((t) => ({ tipo: 'texto', texto: t })));
+    } else saida.push(...baloes.map((t) => ({ tipo: 'texto', texto: semRisadaNoPreco(t) })));
   }
   return { mensagens: saida, problemas };
 }

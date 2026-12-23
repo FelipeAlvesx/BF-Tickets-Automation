@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { planoRedacao, historicoParaIA, deveRedigir, pedidoRedacao, aplicarRedacao, conferir } from './redacao.js';
+import { planoRedacao, historicoParaIA, deveRedigir, pedidoRedacao, aplicarRedacao, conferir, estiloAmiga, semRisadaNoPreco } from './redacao.js';
 import { processar } from './estados.js';
 import { pedidoLLM } from './extrator.js';
 
@@ -153,4 +153,18 @@ test('boas-vindas sem menu numerado e com o nome da atendente; chave Pix e link 
   const pagar = { estado: 'escolhendo_pagamento', contexto: { evento_id: 1, setor_i: 0, quantidade: 1, total: 50 } };
   assert.equal(roda('pix', pagar).mensagens.find((m) => m.texto === 'pix@bf').fixa, 'chave Pix');
   assert.equal(roda('link', pagar).mensagens.find((m) => m.texto === 'https://bf/show').fixa, 'link de compra');
+});
+
+test('estilo amiga: desligado por padrão, por número (com ou sem o 9) ou para todos', () => {
+  assert.equal(estiloAmiga({}, '557188887777'), false);
+  assert.equal(estiloAmiga({ estilo_amiga: '' }, '557188887777'), false);
+  assert.equal(estiloAmiga({ estilo_amiga: '5571988887777' }, '557188887777'), true);
+  assert.equal(estiloAmiga({ estilo_amiga: '5571988887777' }, '557188886666'), false);
+  assert.equal(estiloAmiga({ estilo_amiga: 'todos' }, 'qualquer'), true);
+});
+
+test('risada sai do balão com preço, Pix ou link e fica nos outros', () => {
+  assert.equal(semRisadaNoPreco('Dá R$ 360,00 kkkk'), 'Dá R$ 360,00');
+  assert.equal(semRisadaNoPreco('Kkkk no Pix então?'), 'no Pix então?');
+  assert.equal(semRisadaNoPreco('Levar a sogra é coragem kkkk'), 'Levar a sogra é coragem kkkk');
 });
