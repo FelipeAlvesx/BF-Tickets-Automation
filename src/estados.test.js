@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { processar, lerValor } from './estados.js';
 import { sqlGravar, lit } from './sql.js';
 import { opcaoFalada } from './extrator.js';
+import { intencaoGlobal as intencaoGlobalTeste } from './extrator.js';
+import { processar as processarTeste } from './estados.js';
 
 const EVENTOS = [
   { id: 1, nome: 'Festival Verão Bahia', data_evento: '2026-12-20T22:00:00-03:00', local: 'Arena Fonte Nova', link_compra: 'https://bf.example/verao', preco: '150.00', ticketeira: 'Ticketmaker' },
@@ -355,4 +357,16 @@ test('link do grupo: pedido manda o link, resposta de story manda uma vez, sem l
   const c = um({ texto: 'oi', ...st }, null, CONFIG);
   assert.ok(c.mensagens.length > 0);
   assert.ok(!/chat\.whatsapp/.test(textos(c)));
+});
+
+test('opinião sobre a festa: indica o Vale o Rolê; pechincha não conta como opinião', () => {
+  for (const t of ['o que vc acha do oboé?', 'Oq você acha dessa festa', 'vale a pena?', 'você recomenda?', 'a festa é boa?']) assert.equal(intencaoGlobalTeste(t), 'opiniao_festa', t);
+  for (const t of ['o que acha de fazer por 700?', 'vale a pena pagar no pix?', 'acho que quero 2', 'quero ingresso']) assert.notEqual(intencaoGlobalTeste(t), 'opiniao_festa', t);
+  const eventos = [{ id: 1, nome: 'Festa A', ativo: true, preco: 100, data_evento: '2030-01-01T20:00:00Z', link_compra: 'https://x.com' }];
+  const base = { canal: 'whatsapp', contato_id: '557188887777', nome: 'Ana', eventos, textos: {}, config: {}, historico: [], agora: '2029-01-01T12:00:00Z' };
+  const r = processarTeste({ ...base, texto: 'o que vc acha da festa a?', conversa: { estado: 'escolhendo_qtd', contexto: { evento_id: 1, setor_i: 0 } } });
+  const falas = r.mensagens.map((m) => m.texto).join('\n');
+  assert.match(falas, /https:\/\/valeorole\.com\.br/);
+  assert.match(falas, /Quantos ingressos/);
+  assert.equal(r.estado, 'escolhendo_qtd');
 });

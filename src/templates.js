@@ -56,6 +56,8 @@ export const TEXTOS_PADRAO = {
   // Sai sempre exatamente assim (a IA não reescreve): o cliente perguntou se fala com um robô.
   link_grupo: 'Entra no nosso grupo do WhatsApp! É lá que a gente solta as festas e as promoções primeiro 👇\n{link_grupo}',
   sou_assistente: 'Sou {atendente}, assistente virtual da BF Tickets 🤖 Te ajudo com ingressos por aqui, mas se preferir falar com alguém da equipe é só dizer!',
+  // O cliente perguntou o que a gente acha da festa: a opinião é a de quem foi, no site da BF.
+  opiniao_festa: 'Melhor que a minha opinião é a de quem já foi 👀\nNo nosso site tem tudo, com as notas de quem foi nas festas: https://valeorole.com.br',
   de_nada: 'Imagina! Qualquer coisa é só chamar 😉',
   // avisos ao admin
   admin_comprovante: '🧾 Comprovante recebido — pedido #{pedido_id}\n{canal} · {contato}\n{quantidade}x {evento} = {total}\n\nAinda faltam os dados do cliente. O aviso pra aprovar chega em seguida.',

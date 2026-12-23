@@ -1,7 +1,7 @@
 // Atalhos sem LLM (regex/keywords) e o contrato do LLM extrator.
 // O LLM só classifica/extrai; preço, link e textos vêm sempre do banco.
 
-export const INTENCOES = ['comprar', 'vender', 'duvida_evento', 'duvida_outra', 'humano', 'cancelar', 'listar_eventos', 'saudacao', 'agradecimento', 'pergunta_robo', 'grupo', 'outro'];
+export const INTENCOES = ['comprar', 'vender', 'duvida_evento', 'duvida_outra', 'humano', 'cancelar', 'listar_eventos', 'saudacao', 'agradecimento', 'pergunta_robo', 'grupo', 'opiniao_festa', 'outro'];
 
 export function normalizar(s) {
   return String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -89,6 +89,11 @@ export function atalhos(texto, eventos = []) {
 }
 
 // Só intenções globais (estados de coleta: nome/cpf/e-mail/venda não passam pelo LLM).
+// "o que você acha do Oboé?", "vale a pena?", "você recomenda?". Com preço no meio é pechincha, não opinião.
+const PEDE_OPINIAO = /\b(o que|oque|oq|q|que) (e que )?((vc|voce|ce|tu) )?(ta )?(acha|achou|achando)\b|\bvale a pena\b|\b(vc|voce|ce|tu) (me )?(recomenda|indica)\b|\b(festa|evento|show|role|camarote) (e|eh|foi|vai ser) (mesmo )?(boa|bom|massa|top|legal)\b/;
+const FALA_DE_PRECO = /\d|\b(fazer|faz|desconto|preco|valor|pagar|baixar|parcela\w*|pix|cartao|taxa)\b/;
+export const pedeOpiniao = (t) => PEDE_OPINIAO.test(t) && !FALA_DE_PRECO.test(t);
+
 export function intencaoGlobal(texto) {
   const t = normalizar(texto);
   if (KW.cancelar.test(t)) return 'cancelar';
@@ -96,6 +101,7 @@ export function intencaoGlobal(texto) {
   if (KW.humano.test(t)) return 'humano';
   if (KW.listar_eventos.test(t)) return 'listar_eventos';
   if (KW.grupo.test(t)) return 'grupo';
+  if (pedeOpiniao(t)) return 'opiniao_festa';
   return null;
 }
 

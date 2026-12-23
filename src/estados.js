@@ -144,11 +144,17 @@ function executar(ctx, respostaLLM) {
     fixa(textoBot(textos, 'sou_assistente', { atendente }), 'aviso de que é a assistente virtual');
     if (estado !== 'inicio') reperguntar();
   };
+  // Opinião sobre a festa: a Ana não inventa, indica o site com as notas de quem foi (pedido do Guilherme).
+  const opinar = () => {
+    msg('opiniao_festa');
+    if (estado !== 'inicio') reperguntar();
+  };
   const tratarIntencao = (e) => {
     switch (e.intencao) {
       case 'cancelar': cancelar(); return true;
       case 'pergunta_robo': souAssistente(); return true;
       case 'grupo': if (!mandarGrupo()) return false; if (estado !== 'inicio') reperguntar(); return true;
+      case 'opiniao_festa': opinar(); return true;
       case 'agradecimento': msg('de_nada'); if (estado !== 'inicio') reperguntar(); return true;
       case 'saudacao': if (estado === 'inicio') return false; reperguntar(); return true; // "oi" no meio do pedido não é erro
       case 'humano': case 'duvida_outra': humano(); return true;
@@ -251,6 +257,7 @@ function executar(ctx, respostaLLM) {
   if (g === 'humano') { humano(); return fim(); }
   if (g === 'listar_eventos') { listar(); if (estado !== 'inicio') reperguntar(); return fim(); }
   if (g === 'pergunta_robo') { souAssistente(); return fim(); }
+  if (g === 'opiniao_festa') { opinar(); return fim(); }
   if (g === 'grupo' && mandarGrupo()) { if (estado !== 'inicio') reperguntar(); return fim(); }
 
   switch (estado) {
@@ -278,6 +285,7 @@ function executar(ctx, respostaLLM) {
       let e = op ? eventos[op - 1] : acharEvento(t, eventos);
       if (!e) {
         const x = extrair();
+        if (x.intencao === 'opiniao_festa' && tratarIntencao(x)) break; // "o Oboé é bom?" não é escolha
         e = evento(x.evento_id);
         if (!e && tratarIntencao(x)) break;
       }
