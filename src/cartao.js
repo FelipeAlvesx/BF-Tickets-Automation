@@ -7,7 +7,8 @@
 // painel (/pagamento/infinitepay/<segredo>); o aviso não tem assinatura, então o robô confere de novo em
 // /payment_check antes de confirmar o pedido.
 
-import { textoBot, formatarPreco, ticketeira } from './templates.js';
+import { textoBot, falasBot, formatarPreco, ticketeira } from './templates.js';
+import { estiloAmiga } from './redacao.js';
 import { lit } from './sql.js';
 
 export const API_INFINITEPAY = 'https://api.checkout.infinitepay.io';
@@ -108,9 +109,11 @@ export function aplicarCartao(planos, respostas, d) {
     return {
       atendente, pedido_id: p.id, canal: p.canal, contato: p.contato_id, quantidade: p.quantidade,
       evento: nomeEvento(p, e), total: formatarPreco(p.valor_total), ticketeira: ticketeira(e),
-      item_telefone: p.canal === 'instagram' ? '\n• Telefone com DDD' : '',
+      item_telefone: p.canal === 'instagram' ? '\n• Telefone com DDD' : '', pede_telefone: p.canal === 'instagram' ? ', e o telefone com DDD' : '',
     };
   };
+  const amigaDe = (p) => estiloAmiga(cfg, p.contato_id);
+  const falas = (p, chave, v) => falasBot(textos, chave, amigaDe(p), v).map((texto) => ({ tipo: 'texto', texto }));
   const falar = (p, mensagens) => {
     for (const m of mensagens) sql.push(`insert into app.historico (canal, contato_id, direcao, texto) values (${lit(p.canal)}, ${lit(p.contato_id)}, 'out', ${lit(m.texto)})`);
     envios.push({ canal: p.canal, contato: p.contato_id, mensagens });
@@ -123,12 +126,12 @@ export function aplicarCartao(planos, respostas, d) {
       const url = urlDaResposta(r);
       if (url) {
         sql.push(`insert into app.cartao_links (pedido_id, order_nsu, url) values (${Number(p.id)}, ${lit(orderNsu(p.id))}, ${lit(url)}) on conflict (pedido_id) do nothing`);
-        falar(p, [{ tipo: 'texto', texto: textoBot(textos, 'cartao_link', vars(p)) }, { tipo: 'texto', texto: url }]);
+        falar(p, [...falas(p, 'cartao_link', vars(p)), { tipo: 'texto', texto: url }, ...(amigaDe(p) ? falas(p, 'cartao_link_depois', vars(p)) : [])]);
       } else {
         // Grava a falha para não tentar (e avisar) de novo a cada rodada: o admin manda o link na mão.
         const motivo = String(r.error?.message ?? r.message ?? r.error ?? JSON.stringify(r)).slice(0, 200);
         sql.push(`insert into app.cartao_links (pedido_id, order_nsu, erro) values (${Number(p.id)}, ${lit(orderNsu(p.id))}, ${lit(motivo)}) on conflict (pedido_id) do nothing`);
-        falar(p, [{ tipo: 'texto', texto: textoBot(textos, 'cartao_link_erro', vars(p)) }]);
+        falar(p, falas(p, 'cartao_link_erro', vars(p)));
         avisos.push(textoBot(textos, 'admin_cartao_erro', { ...vars(p), motivo }));
       }
       return;
@@ -150,7 +153,7 @@ export function aplicarCartao(planos, respostas, d) {
     sql.push(`update app.cartao_links set pago_em=now(), checado_em=now(), valor_pago=${lit(Number(r.paid_amount ?? r.amount) / 100)}, parcelas=${lit(v.parcelas)} where pedido_id=${Number(p.id)} and pago_em is null`);
     sql.push(`update app.pedidos set status='coletando_dados', comprovante_url=${lit(`infinitepay:${l.transaction_nsu}`)}, atualizado_em=now() where id=${Number(p.id)} and status='aguardando_comprovante'`);
     sql.push(`update app.conversas set estado='coletando_dados', atualizado_em=now() where canal=${lit(p.canal)} and contato_id=${lit(p.contato_id)} and estado='aguardando_cartao' and (contexto->>'pedido_id')::int=${Number(p.id)}`);
-    falar(p, [{ tipo: 'texto', texto: textoBot(textos, 'cartao_confirmado', v) }]);
+    falar(p, falas(p, 'cartao_confirmado', v));
     avisos.push(textoBot(textos, 'admin_cartao_confirmado', v));
   });
   return { sql: sql.length ? `with ${sql.map((s, i) => `c${i} as (${s})`).join(',\n')}\nselect 1 as ok` : 'select 1 as ok', envios, avisos };

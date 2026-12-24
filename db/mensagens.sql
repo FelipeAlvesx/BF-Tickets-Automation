@@ -130,6 +130,94 @@ E no nosso site tem as notas de quem já foi nas festas: https://valeorole.com.b
   ('retomar_cliente', 'Oii, tudo bem?
 Conseguiu decidir sobre o {evento}?
 Se ainda quiser, já adianto o seu por aqui'),
+  ('pix_comprovante_auto', 'Vi a foto aqui, mas o Pix de {total_pix} ainda não caiu na conta.
+Às vezes leva um minutinho: assim que cair eu te confirmo.'),
+  ('admin_comprovante_auto', '🧾 Cliente mandou foto de comprovante — pedido #{pedido_id}
+{canal} · {contato}
+{quantidade}x {evento} = {total}
+
+⚠️ Esse valor ainda NÃO caiu no Mercado Pago. Não vale pela foto: quando cair o valor certo eu confirmo sozinha e te aviso.'),
+  ('amiga_boas_vindas', 'Oi{nome_cliente}! Aqui é {atendente}, da BF Tickets
+Tá querendo ir pra qual festa?'),
+  ('amiga_boas_vindas_volta', 'Oi{nome_cliente}, tudo bem?
+Tá querendo ir pra qual festa?'),
+  ('amiga_escolher_evento', 'Tenho essas aqui: {lista_eventos}
+Qual você quer?'),
+  ('amiga_lista_eventos', 'Tenho essas aqui: {lista_eventos}
+Qual te interessou?'),
+  ('amiga_escolher_dia', 'O {evento}{lote} tem {dias}, a partir de {preco_min}
+Qual dia você quer ir?'),
+  ('amiga_escolher_setor', '{abre} {opcoes}{lote_fim}
+Qual você quer?'),
+  ('amiga_sem_dia', 'Dia {dia} eu não tenho pro {evento}
+{outras}
+No {evento} tem {opcoes}
+Qual você prefere?'),
+  ('amiga_eventos_do_dia', 'Dia {dia} eu tenho {lista_eventos}
+Qual você quer?'),
+  ('amiga_pedir_qtd', '{opcao} fica {preco} cada
+Vai querer quantos?'),
+  ('amiga_qtd_invalida', 'Por aqui consigo de 1 a {max}
+Vai querer quantos?'),
+  ('amiga_escolher_pagamento', '{fica}
+Prefere pagar no Pix ou no cartão?'),
+  ('amiga_escolher_pagamento_parcelado', '{fica}
+Prefere no Pix ou no cartão? No cartão dá pra parcelar em até 12x'),
+  ('amiga_qual_cartao', 'No cartão tem dois jeitos: parcelado em até 12x pelo nosso link (os juros do parcelamento ficam por sua conta) ou direto no site da {ticketeira}
+Qual fica melhor pra você?'),
+  ('amiga_retomar_pagamento', 'Fica melhor no Pix ou no cartão?'),
+  ('amiga_retomar_pagamento_parcelado', 'Fica melhor no Pix ou no cartão, que dá pra parcelar?'),
+  ('amiga_cartao_gerando', 'Tô fazendo seu link de {total}, já te mando aqui'),
+  ('amiga_cartao_link', 'É só pagar {total} por esse link, dá pra dividir em até 12x'),
+  ('amiga_cartao_link_depois', 'Ele tá no nome de Guilherme Santos Seixas, um dos donos da BF
+Quando o pagamento cair eu te aviso'),
+  ('amiga_cartao_link_erro', 'Deu um probleminha aqui no seu link
+Já chamei o pessoal, eles te mandam por aqui'),
+  ('amiga_lembrar_cartao', 'O pagamento do cartão ainda não caiu aqui
+Assim que cair eu te aviso'),
+  ('amiga_enviar_link', 'Esse é o link oficial pra garantir o seu'),
+  ('amiga_link_pix_sem_taxa', 'E esse é o do avulso no Pix, sem taxa'),
+  ('amiga_link_fim', 'Qualquer coisa me chama'),
+  ('amiga_resumo_pix', 'Então é {resumo}, {total} no Pix
+Vou te mandar a chave aqui'),
+  ('amiga_pix_instrucao_auto', 'Tá no nome de {pix_titular} ({pix_banco})
+Manda exatamente {total_pix} que assim que cair eu te confirmo'),
+  ('amiga_pix_instrucao', 'Tá no nome de {pix_titular} ({pix_banco})
+Quando pagar me manda o comprovante aqui'),
+  ('amiga_lembrar_pix_auto', 'O Pix de {total_pix} ainda não caiu aqui
+Assim que cair eu te aviso'),
+  ('amiga_lembrar_comprovante', 'Tô esperando só o comprovante do Pix pra seguir com o seu'),
+  ('amiga_pix_comprovante_auto', 'Vi a foto aqui, mas o Pix de {total_pix} ainda não caiu na conta
+Às vezes leva um minutinho, assim que cair eu te confirmo'),
+  ('amiga_pix_valor_diferente', 'Caiu {valor} aqui, mas o seu ficou {total}
+Confere pra mim se foi o valor certo?'),
+  ('amiga_pix_confirmado', 'Caiu aqui, obrigada!
+Agora me manda seu nome completo, CPF e o e-mail da sua conta na {ticketeira}{pede_telefone}
+O ingresso chega por lá, então tem que ser o mesmo e-mail da conta viu'),
+  ('amiga_cartao_confirmado', 'O cartão passou, obrigada!
+Agora me manda seu nome completo, CPF e o e-mail da sua conta na {ticketeira}{pede_telefone}
+O ingresso chega por lá, então tem que ser o mesmo e-mail da conta viu'),
+  ('amiga_comprovante_recebido', 'Recebi, obrigada!
+Agora me manda seu nome completo, CPF e o e-mail da sua conta na {ticketeira}{pede_telefone}
+O ingresso chega por lá, então tem que ser o mesmo e-mail da conta viu'),
+  ('amiga_dados_faltando', 'Só falta {faltando}'),
+  ('amiga_cpf_invalido', 'Esse CPF não bateu aqui, confere pra mim?'),
+  ('amiga_dados_ok', 'Recebi tudo, obrigada
+Seu pagamento já tá certinho, agora é só a equipe emitir o ingresso
+Te aviso aqui'),
+  ('amiga_aguardando_validacao', 'Recebi tudo, obrigada
+Vou conferir o pagamento e te aviso aqui'),
+  ('amiga_ainda_validando', 'Ainda não saiu, mas te aviso assim que sair'),
+  ('amiga_problema', 'Poxa, vou chamar alguém daqui pra ver isso com você'),
+  ('amiga_combinado', 'Combinado, qualquer coisa me chama'),
+  ('amiga_info_data', '{nome} é {data}'),
+  ('amiga_info_local', '{nome} é em {local}'),
+  ('amiga_info_atracoes', 'Vai ter {atracoes}'),
+  ('amiga_info_preco', '{nome} tá a partir de {preco_min}'),
+  ('amiga_info_evento', '{nome} é {data}{no_local}
+Tá a partir de {preco_min}
+{com_atracoes}
+{promo}'),
   ('recusou', 'Tranquilo, sem problema. Se mudar de ideia é só me chamar.'),
   ('retomar_setor', 'Qual desses você quer?'),
   ('retomar_qtd', 'Quantos ingressos você quer?'),

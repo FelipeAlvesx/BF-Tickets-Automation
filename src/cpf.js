@@ -39,6 +39,9 @@ export function validarEmail(s) {
 // Palavras que não são nome (evita "já paguei" virar o nome do cliente).
 const NAO_NOME = new Set(['ja', 'já', 'paguei', 'pago', 'ok', 'oi', 'ola', 'olá', 'segue', 'seguem', 'aqui', 'pronto', 'obrigado',
   'obrigada', 'valeu', 'bom', 'boa', 'dia', 'tarde', 'noite', 'meu', 'minha', 'meus', 'dados', 'sim', 'nao', 'não', 'comprovante',
+  'confirma', 'confirmar', 'confirmado', 'confirmou', 'confere', 'conferir', 'ai', 'aí', 'caiu', 'cade', 'cadê', 'errado', 'errada', 'isso',
+  'que', 'quando', 'como', 'qual', 'quem', 'foi', 'vou', 'vai', 'mandar', 'manda', 'espera', 'pera', 'perai', 'calma', 'agora', 'chega', 'ingresso', 'ingressos',
+  'demora', 'falta', 'vc', 'voce', 'você', 'um', 'uma', 'eu', 'to', 'tô', 'por', 'favor', 'so', 'só', 'mais', 'quero', 'tenho', 'conta', 'mesmo', 'mesma', 'email',
   'pix', 'enviei', 'mandei', 'certo', 'beleza', 'blz', 'tudo', 'bem', 'tá', 'ta', 'esta', 'está']);
 const NUM = /[+(]?\d[\d().-]*/g;
 
@@ -64,7 +67,7 @@ export function extrairDados(texto, { telefone: querTelefone = true } = {}) {
       if (querTelefone && acc.length >= 10 && acc.length <= 13) { out.telefone ??= acc.replace(/^55(?=\d{10,11}$)/, ''); i = j; }
     }
     const palavras = linha.replace(NUM, ' ').replace(/[^\p{L}'’.\s-]/gu, ' ').trim().split(/\s+/).filter((p) => /\p{L}/u.test(p));
-    if (!out.nome && palavras.length >= 2 && !palavras.some((p) => NAO_NOME.has(p.toLowerCase()))) {
+    if (!out.nome && !linha.includes('?') && palavras.length >= 2 && !palavras.some((p) => NAO_NOME.has(p.toLowerCase()))) {
       const nome = palavras.join(' ');
       if (nome.length <= 100) out.nome = nome;
     }

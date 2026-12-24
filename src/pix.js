@@ -2,7 +2,8 @@
 // que espera exatamente aquele valor. Sem taxa (Pix na chave de pessoa física) e sem CNPJ.
 // Valor repetido: o segundo pedido igual esperando paga 1 centavo a menos, o terceiro 2... nunca mais caro.
 
-import { textoBot, formatarPreco, ticketeira } from './templates.js';
+import { textoBot, falasBot, formatarPreco, ticketeira } from './templates.js';
+import { estiloAmiga } from './redacao.js';
 import { lit } from './sql.js';
 
 export const PIX_JANELA_HORAS = 48; // pedido esperando há mais que isso não casa mais
@@ -66,9 +67,10 @@ export function aplicarPix(casados, d) {
       const esperando = (d.pedidos ?? []).filter((o) => o.pix_auto && new Date(o.criado_em).getTime() - FOLGA_MS <= quando);
       const o = !x.ambiguo && esperando.length === 1 ? esperando[0] : null;
       if (o) {
-        const texto = textoBot(textos, 'pix_valor_diferente', { atendente, valor: formatarPreco(x.valor), total: formatarPreco(o.valor_total) });
+        const falas = falasBot(textos, 'pix_valor_diferente', estiloAmiga(cfg, o.contato_id), { atendente, valor: formatarPreco(x.valor), total: formatarPreco(o.valor_total) });
+        const texto = falas.join('\n');
         sql.push(`insert into app.historico (canal, contato_id, direcao, texto) values (${lit(o.canal)}, ${lit(o.contato_id)}, 'out', ${lit(texto)})`);
-        envios.push({ canal: o.canal, contato: o.contato_id, mensagens: [{ tipo: 'texto', texto }] });
+        envios.push({ canal: o.canal, contato: o.contato_id, mensagens: falas.map((f) => ({ tipo: 'texto', texto: f })) });
         avisos.push(textoBot(textos, 'admin_pix_valor_diferente', { valor: formatarPreco(x.valor), total: formatarPreco(o.valor_total), pedido_id: o.id, canal: o.canal, contato: o.contato_id }));
       } else if ((d.pedidos ?? []).length || x.ambiguo) avisos.push(textoBot(textos, 'admin_pix_sem_pedido', { valor: formatarPreco(x.valor) }));
       continue;
@@ -77,14 +79,15 @@ export function aplicarPix(casados, d) {
     const vars = {
       atendente, pedido_id: p.id, canal: p.canal, contato: p.contato_id, quantidade: p.quantidade,
       evento: (e?.nome ?? '').trim() + (p.setor ? ` (${p.setor})` : ''), total: formatarPreco(p.valor_total),
-      ticketeira: ticketeira(e), item_telefone: p.canal === 'instagram' ? '\n• Telefone com DDD' : '',
+      ticketeira: ticketeira(e), item_telefone: p.canal === 'instagram' ? '\n• Telefone com DDD' : '', pede_telefone: p.canal === 'instagram' ? ', e o telefone com DDD' : '',
     };
-    const texto = textoBot(textos, 'pix_confirmado', vars);
+    const falas = falasBot(textos, 'pix_confirmado', estiloAmiga(cfg, p.contato_id), vars);
+    const texto = falas.join('\n');
     const comprovante = lit(`pix-mp:${x.id}`);
     sql.push(`update app.pedidos set status='coletando_dados', comprovante_url=${comprovante}, atualizado_em=now() where id=${Number(p.id)} and status='aguardando_comprovante'`);
     sql.push(`update app.conversas set estado='coletando_dados', atualizado_em=now() where canal=${lit(p.canal)} and contato_id=${lit(p.contato_id)} and estado='aguardando_comprovante' and (contexto->>'pedido_id')::int=${Number(p.id)}`);
     sql.push(`insert into app.historico (canal, contato_id, direcao, texto) values (${lit(p.canal)}, ${lit(p.contato_id)}, 'out', ${lit(texto)})`);
-    envios.push({ canal: p.canal, contato: p.contato_id, mensagens: [{ tipo: 'texto', texto }] });
+    envios.push({ canal: p.canal, contato: p.contato_id, mensagens: falas.map((f) => ({ tipo: 'texto', texto: f })) });
     avisos.push(textoBot(textos, 'admin_pix_confirmado', vars));
   }
   // Um statement só (CTEs), como o core: o node Postgres roda tudo junto.

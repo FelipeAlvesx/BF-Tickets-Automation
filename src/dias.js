@@ -1,7 +1,7 @@
 // Dia e tipo de ingresso no jeito que o cliente fala ("dia 30", "29 masculino", "arena meia").
 // As opções à venda (eventos.setores) trazem o dia no nome: "30/12 Open Bar", "Quinta 04/02 Feminino".
 
-import { setoresAVenda, formatarPreco } from './templates.js';
+import { setoresAVenda, formatarPreco, juntar, nomeFalado } from './templates.js';
 import { normalizar } from './extrator.js';
 
 const MESES_DIA = { janeiro: 1, fevereiro: 2, marco: 3, abril: 4, maio: 5, junho: 6, julho: 7, agosto: 8, setembro: 9, outubro: 10, novembro: 11, dezembro: 12 };
@@ -43,9 +43,45 @@ export function menuDeOpcoes(opcoes) {
   const itens = porDia ? [...grupos].map(([nome, xs]) => ({ nome, xs })) : opcoes.map((x) => ({ nome: x.nome, xs: [x] }));
   return {
     porDia,
+    itens: itens.map((it) => ({ nome: it.nome, preco: Math.min(...it.xs.map((x) => x.preco)) })),
     ids: itens.map((it) => it.xs.map((x) => x.i)),
     lista: itens.map((it, n) => `${n + 1} - ${it.nome} — ${it.xs.length > 1 ? 'a partir de ' : ''}${formatarPreco(Math.min(...it.xs.map((x) => x.preco)))}`).join('\n'),
   };
+}
+
+// Como se fala, sem menu numerado: "Feminino por R$ 1 e Masculino por R$ 2". Lista comprida vai uma por linha.
+const semDia = (nome) => (dataDaOpcao(nome) ? nome.replace(/^.*?\d{1,2}\/\d{1,2}\s*/, '') || nome : nome);
+export function opcoesFaladas(menu) {
+  const { itens, porDia } = menu;
+  const dias = new Set(itens.map((it) => JSON.stringify(dataDaOpcao(it.nome))));
+  const umDia = !porDia && dias.size === 1 ? dataDaOpcao(itens[0].nome) : null;
+  const linhas = itens.map((it) => ({ nome: umDia ? semDia(it.nome) : it.nome, preco: formatarPreco(it.preco) }));
+  return {
+    umDia,
+    dias: juntar(itens.map((it) => it.nome)),
+    preco_min: formatarPreco(Math.min(...itens.map((it) => it.preco))),
+    texto: linhas.length <= 3 ? juntar(linhas.map((l) => `${l.nome} por ${l.preco}`)) : `\n${linhas.map((l) => `${l.nome}: ${l.preco}`).join('\n')}`,
+  };
+}
+// "26/12 Masculino" -> "Masculino do dia 26"
+export function opcaoFaladaNome(nome) {
+  const dt = dataDaOpcao(nome);
+  return dt && semDia(nome) !== nome ? `${semDia(nome)} do dia ${dt.dia}` : nome;
+}
+
+// Festas à venda, por mês quando são muitas. Com vários dias, a data é a do primeiro.
+const NOMES_MES = Object.keys(MESES_DIA);
+export function eventosFalados(eventos, agora) {
+  const dd = (x) => String(x).padStart(2, '0');
+  const itens = eventos.map((e) => {
+    const ds = setoresAVenda(e, agora).map((s) => dataDaOpcao(s.nome)).filter(Boolean);
+    const varios = new Set(ds.map((x) => `${x.dia}/${x.mes}`)).size > 1;
+    const dt = e.data_evento ? diaDoEvento(e) : null;
+    return { mes: dt?.mes, texto: nomeFalado(e.nome) + (dt ? ` (${varios ? 'começa ' : ''}${dd(dt.dia)}/${dd(dt.mes)})` : '') };
+  });
+  if (itens.length <= 3) return juntar(itens.map((i) => i.texto));
+  const meses = [...new Set(itens.map((i) => i.mes))];
+  return meses.map((m) => `\n${m ? `Em ${NOMES_MES[m - 1].replace('marco', 'março')}: ` : ''}${juntar(itens.filter((i) => i.mes === m).map((i) => i.texto))}`).join('');
 }
 
 const SINONIMOS = { homem: 'masculino', homens: 'masculino', mulher: 'feminino', mulheres: 'feminino' };

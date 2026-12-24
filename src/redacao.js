@@ -155,6 +155,11 @@ export function conferir(original, baloes) {
   // Listas de opções continuam numeradas, para o cliente responder com o número.
   const opcao = [...original.matchAll(/^(\d+) - /gm)].map((m) => m[1]).find((n) => !new RegExp(`^\\s*${n}\\s*[-–).]`, 'm').test(texto));
   if (opcao) return `faltou a opção ${opcao} da lista`;
+  // Conversa não tem menu: lista numerada só quando o rascunho traz. E preço não troca de lugar com o do lado.
+  if (!/^\s*\d+\s*[-–).]\s/m.test(original) && /^\s*\d+\s*[-–).]\s/m.test(texto)) return 'virou menu numerado';
+  const precos = (s) => (s.match(DINHEIRO) ?? []).map(compacto);
+  if (new Set(precos(original)).size > 1 && precos(original).join() !== precos(texto).join()) return 'preços fora de ordem';
+  if (/n[ãa]o caiu/i.test(original) && !/n[ãa]o (caiu|entrou|chegou|apareceu)/i.test(texto)) return 'não disse que o pagamento ainda não caiu';
   // Fala sem número também pode mudar de assunto: a pergunta não some e ninguém é "chamado" do nada.
   if (original.includes('?') && !texto.includes('?')) return 'sumiu a pergunta';
   if (CHAMA_ALGUEM.test(normalizar(texto)) && !CHAMA_ALGUEM.test(normalizar(original))) return 'inventou que chamou alguém';

@@ -3,13 +3,13 @@
 // processar(ctx, respostaLLM) -> {mensagens, acoes, estado, contexto, pausado_ate, efeitos}.
 // respostaLLM = objeto cru da API (ou {} se a chamada falhou).
 
-import { textoBot, varsEvento, listaEventos, formatarPreco, ticketeira, setoresAVenda, loteAtual, nomeLote, promosAtivas, descontoPara, totalPedido } from './templates.js';
+import { textoBot, falasBot, nomeFalado, varsEvento, listaEventos, formatarPreco, ticketeira, setoresAVenda, loteAtual, nomeLote, promosAtivas, descontoPara, totalPedido } from './templates.js';
 import { atalhos, intencaoGlobal, objecao, INTENCOES_VENDA, opcaoMenu, opcaoFalada, extrairQuantidade, acharEvento, normalizar, pedidoLLM, lerRespostaLLM } from './extrator.js';
 import { ATENDENTE_PADRAO, estiloAmiga } from './redacao.js';
 import { validarEmail, formatarCpf, mascararCpf, extrairDados } from './cpf.js';
 import { pixAutoAtivo, valorUnico } from './pix.js';
 import { parceladoAtivo } from './cartao.js';
-import { diaPedido, temOpcaoPorDia, opcoesDoDia, menuDeOpcoes, opcoesPorTexto, maisEmConta } from './dias.js';
+import { diaPedido, temOpcaoPorDia, opcoesDoDia, menuDeOpcoes, opcoesPorTexto, maisEmConta, dataDaOpcao, opcoesFaladas, opcaoFaladaNome, eventosFalados } from './dias.js';
 
 export const MAX_QTD = 10;
 const CONFIANCA_MIN = 0.6;
@@ -47,7 +47,9 @@ function executar(ctx, respostaLLM) {
   const admin = [];
   const efeitos = {};
   const atendente = String(cfg.atendente_nome ?? '').trim() || ATENDENTE_PADRAO;
-  const msg = (chave, vars = {}) => mensagens.push({ tipo: 'texto', texto: textoBot(textos, chave, { atendente, ...vars }) });
+  const vendedora = estiloAmiga(cfg, ctx.contato_id);
+  const msg = (chave, vars = {}) => { for (const texto of falasBot(textos, chave, vendedora, { atendente, ...vars })) mensagens.push({ tipo: 'texto', texto }); };
+  const festas = (es = eventos) => (vendedora ? eventosFalados(es, agora) : listaEventos(es));
   // Mensagem que sai exatamente assim, mesmo com a conversa humanizada (fixa = rótulo para a IA).
   const fixa = (texto, rotulo) => mensagens.push({ tipo: 'texto', texto, fixa: rotulo });
   const linkGrupo = String(cfg.grupo_link ?? '').trim();
@@ -83,7 +85,13 @@ function executar(ctx, respostaLLM) {
   const lembrarPix = () => (c.pix_auto ? msg('lembrar_pix_auto', { total_pix: formatarPreco(c.total) }) : msg('lembrar_comprovante'));
   // Com o cartão parcelado (InfinitePay) ligado, a pergunta do pagamento ganha a 3ª opção.
   const parcelado = () => parceladoAtivo(cfg, c.evento_id, contato);
-  const pedirPagamento = () => msg(parcelado() ? 'escolher_pagamento_parcelado' : 'escolher_pagamento', vPedido());
+  const pedirPagamento = () => {
+    // Um ingresso só, preço que acabou de ser dito: repetir o total é coisa de máquina.
+    const jaDisse = c.disse_preco === c.total && c.quantidade === 1;
+    delete c.disse_preco;
+    const v = vPedido();
+    msg(parcelado() ? 'escolher_pagamento_parcelado' : 'escolher_pagamento', { ...v, fica: jaDisse ? '' : c.quantidade > 1 ? `Os ${c.quantidade} dão ${v.total}` : `Fica ${v.total}` });
+  };
 
   // ── ações reutilizáveis ──
   const humano = () => {
@@ -94,7 +102,10 @@ function executar(ctx, respostaLLM) {
     msg('chamando_humano');
     admin.push({ tipo: 'texto', texto: textoBot(textos, 'admin_humano', { canal: ctx.canal, contato, nome: ctx.nome ?? '' }) });
   };
-  const boasVindas = () => msg('boas_vindas', { nome_cliente: primeiroNome ? `, ${primeiroNome}` : '' });
+  const boasVindas = () => {
+    if (vendedora) c.perguntou_festa = true;
+    msg(vendedora && ctx.historico?.length ? 'boas_vindas_volta' : 'boas_vindas', { nome_cliente: primeiroNome ? `, ${primeiroNome}` : '' });
+  };
   const cancelar = () => {
     if (c.pedido_id && ESTADOS_COM_PEDIDO.includes(estado)) efeitos.atualizarPedido = { id: c.pedido_id, status: 'cancelado' };
     estado = 'inicio';
@@ -103,8 +114,8 @@ function executar(ctx, respostaLLM) {
   };
   const listar = () => {
     if (!eventos.length) return humanoSemEventos();
-    msg('lista_eventos', { lista_eventos: listaEventos(eventos) });
-    if (estado === 'inicio') c.listou = true; // a próxima resposta pode escolher um da lista
+    msg('lista_eventos', { lista_eventos: festas() });
+    if (estado === 'inicio') c[vendedora ? 'perguntou_festa' : 'listou'] = true; // a próxima resposta pode escolher um da lista
   };
   // Não sabe responder: passa para humano, com o texto de "sem eventos" no lugar de "chamando_humano".
   const humanoSemEventos = () => {
@@ -113,14 +124,32 @@ function executar(ctx, respostaLLM) {
   };
   const duvida = (id) => {
     const e = evento(id) ?? evento(c.evento_id) ?? unico();
+    if (e && vendedora) return informar(e);
     if (e) return msg('info_evento', varsEvento(e, agora));
     if (eventos.length) return listar();
     humanoSemEventos();
   };
+  // Responde o que ele perguntou, em vez de despejar a ficha inteira da festa.
+  const informar = (e) => {
+    const n = normalizar(t);
+    const v = varsEvento(e, agora);
+    const precos = setoresAVenda(e, agora).map((x) => x.preco);
+    if (!precos.length) return msg('esgotado', { evento: nomeFalado(e.nome) });
+    const SEMANA = { dom: 'domingo', seg: 'segunda', ter: 'terça', qua: 'quarta', qui: 'quinta', sex: 'sexta', sáb: 'sábado' };
+    const vars = { nome: nomeFalado(e.nome), data: v.data.replace(/^(\p{L}{3}),/u, (x, d) => `${SEMANA[d] ?? d},`), local: v.local, atracoes: v.atracoes, promo: v.promo, preco_min: formatarPreco(Math.min(...precos)),
+      no_local: v.local ? `, em ${v.local}` : '', com_atracoes: v.atracoes ? `Vai ter ${v.atracoes}` : '' };
+    const quer = [
+      v.data && /\b(quando|que dia|qual dia|horas?|horario|data)\b/.test(n) && 'info_data',
+      v.local && /\b(onde|local|lugar|endereco)\b/.test(n) && 'info_local',
+      v.atracoes && /\b(atrac\w*|quem|canta|toca|line ?up|banda)\b/.test(n) && 'info_atracoes',
+      /\b(quanto|preco|valor|custa)\b/.test(n) && 'info_preco',
+    ].filter(Boolean);
+    for (const k of quer.length ? quer : ['info_evento']) for (const texto of falasBot(textos, k, true, vars)) mensagens.push({ tipo: 'texto', texto });
+  };
   const reperguntar = () => {
     const e = evento(c.evento_id);
     delete c.menu_ev;
-    if (estado === 'escolhendo_evento') msg('escolher_evento', { lista_eventos: listaEventos(eventos) });
+    if (estado === 'escolhendo_evento') msg('escolher_evento', { lista_eventos: festas() });
     else if (estado === 'escolhendo_setor') pedirSetor(e);
     else if (estado === 'escolhendo_qtd') pedirQtd(e);
     else if (estado === 'escolhendo_pagamento') pedirPagamento();
@@ -153,7 +182,6 @@ function executar(ctx, respostaLLM) {
   };
   // ── Ana vendedora (liga junto com o estilo amiga): responde a objeção com argumento verdadeiro e volta a
   // puxar a venda. Nunca inventa urgência nem comparação, e nunca dá desconto: pechincha vira aviso ao admin.
-  const vendedora = estiloAmiga(cfg, contato);
   // Volta para a pergunta que falta sem repetir preço e resumo (repetir o valor logo depois do "tá caro" esfria).
   const retomar = () => {
     if (estado === 'escolhendo_setor') return msg('retomar_setor');
@@ -166,7 +194,7 @@ function executar(ctx, respostaLLM) {
     if (!vendedora || !e) return;
     c.evento_id = e.id;
     c.ofereceu = true;
-    msg('puxar_compra', { evento: e.nome.trim() });
+    msg('puxar_compra', { evento: nomeFalado(e.nome) });
   };
   const opcoesDeVenda = (e) => {
     const linhas = [];
@@ -227,7 +255,7 @@ function executar(ctx, respostaLLM) {
     if (!e) {
       estado = 'escolhendo_evento';
       delete c.menu_ev;
-      return msg('escolher_evento', { lista_eventos: listaEventos(eventos) });
+      return msg('escolher_evento', { lista_eventos: festas() });
     }
     if (c.evento_id !== e.id) { delete c.setor_i; delete c.setor; }
     c.evento_id = e.id;
@@ -248,13 +276,21 @@ function executar(ctx, respostaLLM) {
   const loteTxt = (e) => {
     let l = nomeLote(loteAtual(e, agora));
     if (vendedora) l = l.replace(/^a partir de R\$\s?[\d.,]*\d(, )?/i, ''); // "R$ 266,00 (a partir de R$ 266,00)" só confunde
+    if (vendedora && c.disse_lote === e.id) return ''; // "sem taxa" uma vez só na conversa
+    if (vendedora && l) c.disse_lote = e.id;
     return l ? ` (${l})` : ''; };
+  const varsMenu = (e, m) => {
+    const f = opcoesFaladas(m);
+    return { dias: f.dias, preco_min: f.preco_min, opcoes: m.porDia ? `${f.dias}, a partir de ${f.preco_min}` : f.texto, umDia: f.umDia };
+  };
   const pedirSetor = (e, ids) => {
     estado = 'escolhendo_setor';
     if (vendedora) {
       const m = menuDeOpcoes(setoresAVenda(e, agora).filter((x) => !ids || ids.includes(x.i)));
       c.menu = m.ids;
-      return msg(m.porDia ? 'escolher_dia' : 'escolher_setor', { evento: e.nome.trim(), lote: loteTxt(e), lista_setores: m.lista });
+      const v = varsMenu(e, m);
+      const lote = loteTxt(e);
+      return msg(m.porDia ? 'escolher_dia' : 'escolher_setor', { evento: nomeFalado(e.nome), lote, lista_setores: m.lista, ...v, lote_fim: v.umDia ? lote : '', abre: v.umDia ? `Dia ${v.umDia.dia} tem` : `No ${nomeFalado(e.nome)}${lote} tem` });
     }
     const lista = setoresAVenda(e, agora).map((x, n) => `${n + 1} - ${x.nome} — ${formatarPreco(x.preco)}`).join('\n');
     msg('escolher_setor', { evento: e.nome, lote: loteTxt(e), lista_setores: lista });
@@ -282,17 +318,17 @@ function executar(ctx, respostaLLM) {
     if (xs.length) return escolherOpcoes(e, opcoesPorTexto(xs, t, e.nome) ?? xs);
     // Não tem esse dia: diz com todas as letras, mostra quem tem e os dias que existem.
     const outras = outrasNoDia(e, dia).map((x) => x.nome.trim());
-    const vars = { dia: dia.dia, evento: e.nome.trim(), outras: outras.length ? `\nDia ${dia.dia} eu tenho: ${outras.join(' e ')}.` : '' };
+    const vars = { dia: dia.dia, evento: e.nome.trim(), outras: outras.length ? `${vendedora ? '' : '\n'}Dia ${dia.dia} eu tenho ${outras.join(' e ')}` : '' };
     c.falhas = 0;
     if (!temOpcaoPorDia(e, agora)) {
       estado = 'inicio';
-      msg('dia_unico', { ...vars, data: varsEvento(e, agora).data });
+      msg('dia_unico', { ...vars, outras: vars.outras && `\n${vars.outras}`, data: varsEvento(e, agora).data });
       return fechar(e);
     }
     estado = 'escolhendo_setor';
     const m = menuDeOpcoes(setoresAVenda(e, agora));
     c.menu = m.ids;
-    msg('sem_dia', { ...vars, lista_setores: m.lista });
+    msg('sem_dia', { ...vars, evento: nomeFalado(e.nome), lista_setores: m.lista, ...varsMenu(e, m) });
   };
   const eventosDoDia = (dia) => {
     const es = outrasNoDia(null, dia);
@@ -302,11 +338,11 @@ function executar(ctx, respostaLLM) {
     if (!es.length) {
       delete c.menu_ev;
       msg('sem_evento_dia', { dia: dia.dia });
-      return msg('escolher_evento', { lista_eventos: listaEventos(eventos) });
+      return msg('escolher_evento', { lista_eventos: festas() });
     }
     c.dia = dia;
     c.menu_ev = es.map((x) => x.id);
-    msg('eventos_do_dia', { dia: dia.dia, lista_eventos: es.map((x, n) => `${n + 1} - ${x.nome.trim()} — a partir de ${formatarPreco(Math.min(...opcoesDoDia(x, dia, agora).map((o) => o.preco)))}`).join('\n') });
+    msg('eventos_do_dia', { dia: dia.dia, lista_eventos: es.map((x) => `${nomeFalado(x.nome)} a partir de ${formatarPreco(Math.min(...opcoesDoDia(x, dia, agora).map((o) => o.preco)))}`).join(' e ') });
   };
   // true = a mensagem escolheu dia, festa ou tipo de ingresso.
   const escolhaFalada = () => {
@@ -315,19 +351,27 @@ function executar(ctx, respostaLLM) {
     const op = opcaoMenu(t);
     const citado = acharEvento(t, eventos);
     if (estado === 'escolhendo_evento' && c.menu_ev) {
-      const e = evento(c.menu_ev[(op ?? opcaoFalada(t, c.menu_ev.length)) - 1]);
+      const e = evento(c.menu_ev[opcaoFalada(t, c.menu_ev.length) - 1]);
       if (e) { abrirDia(e, c.dia); return true; }
     }
     const atual = ['escolhendo_setor', 'escolhendo_qtd'].includes(estado) ? evento(c.evento_id) : null;
     const naLista = estado === 'escolhendo_setor' && atual;
     const s = atual ? setoresAVenda(atual, agora) : [];
     if (naLista && c.menu) {
-      const ids = c.menu[(op ?? opcaoFalada(t, c.menu.length)) - 1];
+      const ids = c.menu[opcaoFalada(t, c.menu.length) - 1];
       const xs = s.filter((x) => ids?.includes(x.i));
       if (xs.length) { escolherOpcoes(atual, xs); return true; }
     }
-    // "30" sozinho, sem opção 30 na lista, é o dia.
-    const dia = diaPedido(t) ?? (naLista && op && op > (c.menu?.length ?? s.length) && op <= 31 ? { dia: op, mes: null } : null);
+    // Não tem menu numerado: "30" sozinho é o dia; "2" sem dia 2 à venda é a quantidade.
+    const porDias = s.some((x) => dataDaOpcao(x.nome));
+    const temDia = (d) => s.some((x) => dataDaOpcao(x.nome)?.dia === d);
+    const solto = naLista && porDias ? [...normalizar(t).matchAll(/\b(\d{1,2})\b(?! ?(ingress|entrada|x\b|pessoa))/g)].map((m) => Number(m[1])).find(temDia) : null; // "29 masculino"
+    const dia = diaPedido(t) ?? (solto ? { dia: solto, mes: null } : naLista && porDias && op > MAX_QTD && op <= 31 ? { dia: op, mes: null } : null);
+    if (!dia && op >= 1 && op <= MAX_QTD && (naLista || estado === 'escolhendo_evento')) {
+      c.quantidade_pedida = op;
+      if (naLista) pedirSetor(atual, c.menu?.flat()); else reperguntar();
+      return true;
+    }
     if (dia) {
       const q = op ? null : extrairQuantidade(t);
       if (q >= 1 && q <= MAX_QTD) c.quantidade_pedida = q;
@@ -346,7 +390,8 @@ function executar(ctx, respostaLLM) {
   const precoEscolhido = (e) => setoresAVenda(e, agora).find((x) => x.i === c.setor_i)?.preco;
   const pedirQtd = (e) => {
     estado = 'escolhendo_qtd';
-    msg('pedir_qtd', { evento: e.nome + (c.setor ? ` (${c.setor})` : ''), preco: formatarPreco(precoEscolhido(e)) + loteTxt(e) });
+    c.disse_preco = precoEscolhido(e);
+    msg('pedir_qtd', { opcao: `O ${c.setor ? opcaoFaladaNome(c.setor) : nomeFalado(e.nome)}`, evento: e.nome + (c.setor ? ` (${c.setor})` : ''), preco: formatarPreco(precoEscolhido(e)) + loteTxt(e) });
     const promo = promosAtivas(e, agora).map((p) => p.texto.trim()).join('\n🔥 ');
     if (promo) msg('promo_evento', { promo });
   };
@@ -382,11 +427,18 @@ function executar(ctx, respostaLLM) {
       msg('midia_nao_suportada');
       return fim();
     }
+    if (estado === 'aguardando_comprovante' && c.pix_auto) {
+      // O pedido continua esperando: só assim o robô segue olhando o extrato (09). Quem confirma é o dinheiro na conta.
+      efeitos.atualizarPedido = { id: c.pedido_id, comprovante_url: midia.url ?? midia.ref ?? null };
+      admin.push({ ...midia, texto: textoBot(textos, 'admin_comprovante_auto', { ...vPedido(), canal: ctx.canal, contato }) });
+      msg('pix_comprovante_auto', { total_pix: formatarPreco(c.total) });
+      return fim();
+    }
     if (estado === 'aguardando_comprovante') {
       efeitos.atualizarPedido = { id: c.pedido_id, comprovante_url: midia.url ?? midia.ref ?? null, status: 'coletando_dados' };
       admin.push({ ...midia, texto: textoBot(textos, 'admin_comprovante', { ...vPedido(), canal: ctx.canal, contato }) });
       estado = 'coletando_dados';
-      msg('comprovante_recebido', { ...vPedido(), item_telefone: querTelefone ? '\n• Telefone com DDD' : '' });
+      msg('comprovante_recebido', { ...vPedido(), item_telefone: querTelefone ? '\n• Telefone com DDD' : '', pede_telefone: querTelefone ? ', e o telefone com DDD' : '' });
       return fim();
     }
     // Mídia fora de hora (outro comprovante, print...): repassa para um humano.
@@ -403,6 +455,17 @@ function executar(ctx, respostaLLM) {
   if (g === 'listar_eventos') { listar(); if (estado !== 'inicio') reperguntar(); return fim(); }
   if (g === 'pergunta_robo') { souAssistente(); return fim(); }
   if (g === 'opiniao_festa') { opinar(acharEvento(t, eventos) ?? evento(c.evento_id)); return fim(); }
+  // Pedido feito e algo deu errado: lembrar o link de novo irrita. Chama gente.
+  if (vendedora && /^(aguardando_|coletando_)/.test(estado)) {
+    const n = normalizar(t);
+    if (/\b(errad[oa]|erro|problema|nao (funciona|funcionou|abre|abriu|consigo|consegui|vai|foi)|recusad[oa]|estorn\w*|reembols\w*|devolv\w*|golpe)\b/.test(n)) {
+      humano();
+      mensagens.length = 0;
+      msg('problema');
+      return fim();
+    }
+    if (estado.startsWith('aguardando_') && /^(ok(ay)?|ta( bom| certo)?|blz|beleza|certo|combinado|valeu|vlw|obrigad[oa]|show|vou pagar.*|ja pago|pera( ai)?|um minuto|1 min\w*)[!.\s]*$/.test(n)) { msg('combinado'); return fim(); }
+  }
   if (vendedora && !['coletando_dados', 'venda_coletando'].includes(estado)) {
     // "o que tá pesando mais?" -> "o valor"
     const motivo = c.perguntou_motivo && /\b(valor|preco|grana|dinheiro|caro)\b/.test(normalizar(t)) ? 'objecao_preco' : null;
@@ -417,6 +480,10 @@ function executar(ctx, respostaLLM) {
     if (aceitou) { iniciarCompra(c.evento_id, extrairQuantidade(t) ?? (c.retomado_em ? c.quantidade : null)); return fim(); }
     if (recusou) { delete c.pensou_em; msg('recusou'); return fim(); }
     if (escolhaFalada()) return fim();
+    // "tá querendo ir pra qual festa?" -> "destino"
+    const citada = estado === 'inicio' && c.perguntou_festa && !t.includes('?') && !atalhosDeDuvida(t, eventos) && acharEvento(t, eventos);
+    delete c.perguntou_festa;
+    if (citada) { iniciarCompra(citada.id, extrairQuantidade(t)); return fim(); }
   }
   if (g === 'grupo' && mandarGrupo()) { if (estado !== 'inicio') reperguntar(); return fim(); }
 
@@ -426,7 +493,7 @@ function executar(ctx, respostaLLM) {
       const daLista = c.listou ? eventos[(opcaoMenu(t) ?? opcaoFalada(t, eventos.length)) - 1] : null;
       delete c.listou;
       if (daLista) { c.falhas = 0; iniciarCompra(daLista.id); break; }
-      const op = opcaoMenu(t);
+      const op = vendedora ? null : opcaoMenu(t);
       if (op === 1) iniciarCompra();
       else if (op === 2) iniciarVenda();
       else if (op === 3) listar();
@@ -479,14 +546,24 @@ function executar(ctx, respostaLLM) {
     }
     case 'escolhendo_pagamento': {
       const n = normalizar(t);
-      const op = opcaoMenu(t);
+      const op = vendedora ? null : opcaoMenu(t);
       const e = evento(c.evento_id);
-      if (parcelado() && (op === 3 || /\b(parcel\w*|vezes|\d{1,2} ?x)\b/.test(n))) {
+      // "no cartão" tem dois caminhos: pergunta qual, uma vez.
+      const escolhendoCartao = c.qual_cartao;
+      delete c.qual_cartao;
+      const pediuParcelado = /\b(parcel\w*|vezes|\d{1,2} ?x|dividir|dividido)\b/.test(n) || (escolhendoCartao && /\b(nosso|seu|voces|vcs|primeir[oa])\b/.test(n));
+      const pediuSite = /\b(site|link|oficial)\b/.test(n) || n.includes(normalizar(ticketeira(e))) || (escolhendoCartao && /\bsegund[oa]\b/.test(n));
+      if (vendedora && parcelado() && !pediuParcelado && !pediuSite && !/\bpix\b/.test(n) && /\b(cartao|credito|debito)\b/.test(n)) {
+        c.qual_cartao = true;
+        c.falhas = 0;
+        for (const texto of falasBot(textos, 'qual_cartao', true, vPedido())) mensagens.push({ tipo: 'texto', texto });
+      } else if (parcelado() && (op === 3 || pediuParcelado)) {
         // Cartão parcelado: o pedido nasce agora; o 10 (InfinitePay) gera o link em segundos e manda no privado.
         efeitos.novoPedido = { evento_id: e.id, quantidade: c.quantidade, valor_total: c.total, forma: 'cartao', status: 'aguardando_comprovante', ...(c.setor && { setor: c.setor }), ...(c.lote && { lote: c.lote }) };
         estado = 'aguardando_cartao';
         c.falhas = 0;
         delete c.pix_auto;
+        c.cartao_auto = true;
         msg('cartao_gerando', vPedido());
       } else if (op === 2 || /\bpix\b/.test(n)) {
         // Pix automático: valor único entre os pedidos esperando (1 centavo a menos se repetir).
@@ -495,7 +572,7 @@ function executar(ctx, respostaLLM) {
         efeitos.novoPedido = { evento_id: e.id, quantidade: c.quantidade, valor_total: c.total, forma: 'pix', status: 'aguardando_comprovante', ...(c.setor && { setor: c.setor }), ...(c.lote && { lote: c.lote }) };
         estado = 'aguardando_comprovante';
         c.falhas = 0;
-        msg('resumo_pix', vPedido());
+        msg('resumo_pix', { ...vPedido(), resumo: `${c.quantidade} ${c.quantidade > 1 ? 'ingressos' : 'ingresso'} do ${nomeFalado(e.nome)}${c.setor ? `, ${opcaoFaladaNome(c.setor)}` : ''}` });
         if (auto) {
           fixa(String(cfg.pix_auto_chave), 'chave Pix');
           msg('pix_instrucao_auto', { pix_titular: cfg.pix_auto_titular ?? '', pix_banco: cfg.pix_auto_banco || 'Mercado Pago', total_pix: formatarPreco(c.total) });
@@ -504,7 +581,7 @@ function executar(ctx, respostaLLM) {
           // Instagram pela API oficial recebe a foto direto, como o WhatsApp: o pedido do comprovante é o mesmo.
           msg('pix_instrucao', { pix_titular: cfg.pix_titular ?? '', pix_banco: cfg.pix_banco ?? '' });
         }
-      } else if (op === 1 || /\b(link|cartao|credito|site)\b/.test(n)) {
+      } else if (op === 1 || pediuSite || /\b(cartao|credito)\b/.test(n)) {
         msg('enviar_link');
         fixa(e.link_compra, 'link de compra');
         if (e.link_pix_sem_taxa) {
@@ -545,7 +622,8 @@ function executar(ctx, respostaLLM) {
       if (!falta.length) {
         up.status = 'aguardando_validacao';
         estado = 'aguardando_validacao';
-        msg('aguardando_validacao', v);
+        // Pix automático e cartão só chegam aqui com o dinheiro confirmado.
+        msg(vendedora && (c.pix_auto || c.cartao_auto) ? 'dados_ok' : 'aguardando_validacao', v);
         const e = evento(c.evento_id);
         admin.push({ tipo: 'texto', texto: textoBot(textos, 'admin_validar', { ...v, ticketeira_admin: e?.ticketeira || 'não cadastrada', nome_cliente_completo: d.nome, cpf_mascarado: d.cpf_mascarado, email: d.email, telefone: d.telefone }) });
       } else {
@@ -592,6 +670,9 @@ function executar(ctx, respostaLLM) {
   }
   return fim();
 }
+
+// "que horas é o Destino" pergunta; "destino" escolhe.
+const atalhosDeDuvida = (t, eventos) => { const i = atalhos(t, eventos)?.intencao; return !!i && i !== 'comprar'; };
 
 // "R$ 1.250,50", "250", "200 reais" -> número
 export function lerValor(texto) {

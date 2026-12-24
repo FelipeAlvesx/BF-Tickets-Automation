@@ -28,28 +28,28 @@ test('diaPedido: jeitos de falar o dia', () => {
   for (const t of ['quero 2', '2 ingressos', 'bom dia', 'dia 45']) assert.equal(diaPedido(t), null, t);
 });
 
-test('"tem dia 30?" lista só as festas do dia 30, e o número escolhe dessa lista', () => {
+test('"tem dia 30?" lista só as festas do dia 30, e o nome escolhe dessa lista', () => {
   const r = papo(['Tem dia 30 ai?']);
-  assert.match(r.falas, /1 - Reveillon Praia do Forte — a partir de R\$ 750,00\n2 - Reveillon Sagrado/);
+  assert.match(r.falas, /Reveillon Praia do Forte a partir de R\$ 750,00 e Reveillon Sagrado/);
   assert.doesNotMatch(r.falas, /Destino|OBO/);
-  const s = papo(['Tem dia 30 ai?', '2']);
+  const s = papo(['Tem dia 30 ai?', 'o segundo']);
   assert.equal(s.estado, 'escolhendo_qtd');
   assert.equal(s.contexto.setor, 'Dia 30/12');
 });
 
 test('dia que a festa não tem: avisa, mostra quem tem e os dias que existem', () => {
   const r = papo(['Destino dia 30 q eu to falando']);
-  assert.match(r.falas, /Dia 30 eu não tenho ingresso pro Reveillon Destino/);
+  assert.match(r.falas, /Dia 30 eu não tenho pro Reveillon Destino/);
   assert.match(r.falas, /Reveillon Praia do Forte e Reveillon Sagrado/);
-  assert.match(r.falas, /2 - 29\/12 — a partir de R\$ 200,00/);
+  assert.match(r.falas, /28\/12, 29\/12 e 31\/12, a partir de R\$ 100,00/);
   const s = papo(['Destino dia 30 q eu to falando', 'praia do forte entao']);
-  assert.match(s.falas, /1 - 30\/12 Open Bar/);
+  assert.match(s.falas, /Dia 30 tem Open Bar/);
   assert.doesNotMatch(s.falas, /29\/12/);
 });
 
 test('dia + tipo na mesma frase ou em passos', () => {
   assert.equal(papo(['destino dia 29 masculino']).contexto.setor, '29/12 Masculino');
-  assert.equal(papo(['destino', '2', 'masculino']).contexto.setor, '29/12 Masculino');
+  assert.equal(papo(['destino', '29 masculino']).contexto.setor, '29/12 Masculino');
   assert.equal(papo(['destino', '29', 'mulher']).contexto.setor, '29/12 Feminino');
   assert.equal(papo(['2 ingressos pro destino dia 29 masculino']).estado, 'escolhendo_pagamento');
 });
